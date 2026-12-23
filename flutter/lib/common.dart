@@ -4033,6 +4033,14 @@ bool get isCustomClient {
   return _isCustomClient!;
 }
 
+// A custom client links its own pages, named by fixed settings of its config.
+// Without the setting there is no link: the stock pages are not its own.
+String customClientUrl(String key, String stockUrl) {
+  if (!isCustomClient) return stockUrl;
+  final url = bind.mainGetHardOption(key: key);
+  return url.startsWith('https://') ? url : '';
+}
+
 get defaultOptionLang => isCustomClient ? 'default' : '';
 get defaultOptionTheme => isCustomClient ? 'system' : '';
 get defaultOptionYes => isCustomClient ? 'Y' : '';

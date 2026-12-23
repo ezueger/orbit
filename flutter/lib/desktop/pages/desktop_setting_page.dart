@@ -2637,6 +2637,10 @@ class _AboutState extends State<_About> {
       final buildDate = data['buildDate'].toString();
       final fingerprint = data['fingerprint'].toString();
       final myId = data['myId'].toString();
+      final privacyUrl =
+          customClientUrl('privacy-url', 'https://rustdesk.com/privacy.html');
+      final websiteUrl = customClientUrl('website-url', 'https://rustdesk.com');
+      final sourceUrl = customClientUrl('source-url', '');
       const linkStyle = TextStyle(decoration: TextDecoration.underline);
       final scrollController = ScrollController();
       return SingleChildScrollView(
@@ -2661,22 +2665,33 @@ class _AboutState extends State<_About> {
               SelectionArea(
                   child: Text('${translate('ID')}: $myId')
                       .marginSymmetric(vertical: 4.0)),
+              if (privacyUrl.isNotEmpty)
               InkWell(
                   onTap: () {
-                    launchUrlString('https://rustdesk.com/privacy.html');
+                    launchUrlString(privacyUrl);
                   },
                   child: Text(
                     translate('Privacy Statement'),
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
+              if (websiteUrl.isNotEmpty)
               InkWell(
                   onTap: () {
-                    launchUrlString('https://rustdesk.com');
+                    launchUrlString(websiteUrl);
                   },
                   child: Text(
                     translate('Website'),
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
+              if (sourceUrl.isNotEmpty)
+                InkWell(
+                    onTap: () {
+                      launchUrlString(sourceUrl);
+                    },
+                    child: Text(
+                      translate('Source code'),
+                      style: linkStyle,
+                    ).marginSymmetric(vertical: 4.0)),
               Container(
                 decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
                 padding:

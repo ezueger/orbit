@@ -8,7 +8,8 @@ the file when the signature does not match.
 
 The config is a JSON object:
 
-  app-name            name of the client
+  app-name            name of the client: letters, digits and hyphens, as the
+                      client puts it into file names and shell commands
   default-settings    object of options the user can change
   override-settings   object of options the user cannot change
   any other key       a fixed setting of the build; its value must be a string
@@ -16,12 +17,22 @@ The config is a JSON object:
 All option values are strings. The server a build talks to goes into
 default-settings or override-settings as custom-rendezvous-server, key,
 api-server and relay-server.
+
+The client shows these fixed settings as links, each an https address:
+
+  source-url          where to get the source code of the build
+  privacy-url         privacy statement
+  website-url         website
+
+sign --default KEY=VALUE adds a fixed setting the config does not set itself;
+a build uses it to name its own source.
 """
 import argparse
 import base64
 import binascii
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -34,6 +45,9 @@ PUBLIC_KEY_ENV = "CUSTOM_CLIENT_ED25519_PUBLIC_KEY"
 CONFIG_ENV = "CUSTOM_CLIENT_CONFIG"
 SIGNATURE_SIZE = 64
 SETTINGS_KEYS = ("default-settings", "override-settings")
+APP_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\Z")
+URL_KEYS = ("source-url", "privacy-url", "website-url")
+URL_PATTERN = re.compile(r"https://[^\s\"<>\\]+\Z")
 
 
 def fail(message):
@@ -86,8 +100,11 @@ def validate_config(config):
                     fail(f"{key}.{option} must be a string")
         elif not isinstance(value, str):
             fail(f"{key} must be a string")
-    if not config.get("app-name", "x").strip():
-        fail("app-name must not be empty")
+    if not APP_NAME_PATTERN.match(config.get("app-name", "x")):
+        fail("app-name must consist of letters, digits and hyphens")
+    for key in URL_KEYS:
+        if key in config and not URL_PATTERN.match(config[key]):
+            fail(f"{key} must be an https address")
 
 
 def load_config(path):
@@ -109,8 +126,18 @@ def load_config(path):
     return config
 
 
+def apply_defaults(config, defaults):
+    for default in defaults:
+        key, separator, value = default.partition("=")
+        if not key or not separator or key in SETTINGS_KEYS:
+            fail("--default takes KEY=VALUE with the key of a fixed setting")
+        config.setdefault(key, value)
+    validate_config(config)
+
+
 def command_sign(args):
     config = load_config(args.config)
+    apply_defaults(config, args.default)
     private_key = ed25519.Ed25519PrivateKey.from_private_bytes(decode_env(SEED_ENV, 32))
     check_derived_key(private_key)
     message = json.dumps(config, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -179,6 +206,8 @@ def build_parser():
 
     sign = commands.add_parser("sign", help=f"sign the config with {SEED_ENV}")
     sign.add_argument("--config", help=f"config file; defaults to {CONFIG_ENV}")
+    sign.add_argument("--default", action="append", default=[], metavar="KEY=VALUE",
+                      help="fixed setting to add unless the config sets it")
     sign.add_argument("--output", required=True, help="path of custom.txt")
     sign.set_defaults(function=command_sign)
 
@@ -200,7 +229,7 @@ def build_parser():
 
 
 def main():
-    # An app name is not always ASCII; do not depend on the console's code page.
+    # Do not depend on the console's code page.
     sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args()
     args.function(args)

@@ -75,8 +75,9 @@ class GenerateCustomClientTest(unittest.TestCase):
 
     def sign(self, config=CONFIG, **kwargs):
         kwargs.setdefault("seed", self.seed)
+        extra = kwargs.pop("extra", ())
         return self.run_script(
-            "sign", "--output", str(self.output), config=json.dumps(config), **kwargs
+            "sign", "--output", str(self.output), *extra, config=json.dumps(config), **kwargs
         )
 
     def test_signed_config_is_signature_followed_by_json(self):
@@ -105,15 +106,39 @@ class GenerateCustomClientTest(unittest.TestCase):
         )
 
     def test_sign_keeps_text_outside_ascii(self):
-        config = {"app-name": "Exämple"}
+        config = {"app-name": "Example", "default-settings": {"preset-device-group-name": "Büro"}}
         self.assertEqual(self.sign(config).returncode, 0)
-        result = self.run_script(
-            "verify", "--input", str(self.output), "--print-app-name", public_key=self.public_key
+        result = self.run_script("verify", "--input", str(self.output),
+                                 public_key=self.public_key)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        signed = base64.b64decode(self.output.read_text(encoding="ascii"))
+        self.assertIn("Büro".encode("utf-8"), signed)
+        self.assertEqual(json.loads(signed[64:].decode("utf-8")), config)
+
+    def test_sign_adds_defaults_the_config_does_not_set(self):
+        result = self.sign(
+            {"app-name": "Example", "website-url": "https://example.com"},
+            extra=("--default", "source-url=https://example.com/source?a=b",
+                   "--default", "website-url=https://other.example.com"),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "Exämple")
         signed = base64.b64decode(self.output.read_text(encoding="ascii"))
-        self.assertEqual(json.loads(signed[64:].decode("utf-8")), config)
+        self.assertEqual(
+            json.loads(signed[64:]),
+            {
+                "app-name": "Example",
+                "website-url": "https://example.com",
+                "source-url": "https://example.com/source?a=b",
+            },
+        )
+
+    def test_sign_rejects_defaults_it_cannot_apply(self):
+        for default in ("source-url", "=value", "override-settings=x",
+                        "source-url=http://example.com", "app-name=Example App"):
+            with self.subTest(default=default):
+                result = self.sign({}, extra=("--default", default))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.output.exists())
 
     def test_sign_prints_neither_config_nor_seed(self):
         result = self.sign()
@@ -153,6 +178,13 @@ class GenerateCustomClientTest(unittest.TestCase):
             ["not", "an", "object"],
             {"app-name": 5},
             {"app-name": " "},
+            {"app-name": ""},
+            {"app-name": "Example App"},
+            {"app-name": "Exämple"},
+            {"app-name": "Example.exe"},
+            {"source-url": "http://example.com"},
+            {"privacy-url": "javascript:alert(1)"},
+            {"website-url": "https://example.com/a b"},
             {"conn-type": True},
             {"override-settings": "key=value"},
             {"override-settings": {"enable-audio": False}},

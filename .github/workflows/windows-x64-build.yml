@@ -14,6 +14,12 @@ name: Windows x64 build
 # client is built to verify it against the variable
 # CUSTOM_CLIENT_ED25519_PUBLIC_KEY. The seed is only present in the signing
 # job, which runs nothing but the signer.
+#
+# The app name of the config also names the executable and the installer, and
+# the config links the commit the build was made from as its source. The
+# variable CUSTOM_CLIENT_MANUFACTURER names the company in the resources and
+# in the installer, and res/custom-client/branding holds icons and logos (see
+# res/custom-client/apply_branding.py).
 
 on:
   workflow_dispatch:
@@ -38,6 +44,7 @@ env:
   VERSION: "1.5.5"
   # Compiled into the client as the key it verifies custom.txt with.
   CUSTOM_CLIENT_ED25519_PUBLIC_KEY: ${{ vars.CUSTOM_CLIENT_ED25519_PUBLIC_KEY }}
+  CUSTOM_CLIENT_MANUFACTURER: ${{ vars.CUSTOM_CLIENT_MANUFACTURER }}
 
 # No caches, as in the upstream builds that hand out binaries: other runs can
 # write them.
@@ -83,8 +90,8 @@ jobs:
       - name: Install Python dependencies
         run: 'python -m pip install --only-binary=:all: --require-hashes -r res/update/update_metadata_requirements.txt'
 
-      - name: Test custom client signer
-        run: python -m unittest res/custom-client/test_generate_custom_client.py
+      - name: Test custom client scripts
+        run: python -m unittest discover -s res/custom-client -p "test_*.py"
 
       - name: Sign custom client config
         env:
@@ -92,7 +99,10 @@ jobs:
           CUSTOM_CLIENT_CONFIG: ${{ secrets[format('CUSTOM_CLIENT_CONFIG_{0}', inputs.config)] }}
         run: |
           python res/custom-client/generate_custom_client.py check-key
-          python res/custom-client/generate_custom_client.py sign --output custom-client/custom.txt
+          # Whoever gets the build can get its source: the commit it was made from.
+          python res/custom-client/generate_custom_client.py sign \
+            --default "source-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}" \
+            --output custom-client/custom.txt
           python res/custom-client/generate_custom_client.py verify --input custom-client/custom.txt
 
       - name: Upload custom client config
@@ -128,6 +138,26 @@ jobs:
           # other platform keep the default 3.22.3-generated bridge.
           name: bridge-artifact
           path: ./
+
+      - name: Get custom client config
+        if: ${{ inputs.config != '' }}
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: custom-client-config
+          path: custom-client
+
+      # Sets CUSTOM_CLIENT_APP_NAME and CUSTOM_CLIENT_FILE_NAME when the config
+      # names an app. The resources of the executables are fixed by the build.
+      - name: Brand the sources
+        if: ${{ inputs.config != '' }}
+        shell: bash
+        run: |
+          python res/custom-client/apply_branding.py env --config custom-client/custom.txt | tr -d '\r' > custom-client/env
+          cat custom-client/env >> "$GITHUB_ENV"
+          if [ -s custom-client/env ]; then
+            python res/custom-client/apply_branding.py source --config custom-client/custom.txt \
+              --manufacturer "$CUSTOM_CLIENT_MANUFACTURER"
+          fi
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
@@ -283,12 +313,16 @@ jobs:
           name: topmostwindow-artifacts-x64
           path: "./rustdesk"
 
+      # The installed client runs as <app name>.exe, and the installer looks
+      # for that file.
       - name: Add custom client config
         if: ${{ inputs.config != '' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: custom-client-config
-          path: "./rustdesk"
+        shell: bash
+        run: |
+          cp custom-client/custom.txt rustdesk/custom.txt
+          if [ -n "$CUSTOM_CLIENT_APP_NAME" ]; then
+            python res/custom-client/apply_branding.py output --config custom-client/custom.txt --dist rustdesk
+          fi
 
       # A config the client cannot verify is dropped without an error, and the
       # build would ship as the stock client. The client keeps its files in a
@@ -297,22 +331,28 @@ jobs:
         if: ${{ inputs.config != '' }}
         shell: python
         run: |
-          import base64
-          import json
           import os
           import pathlib
           import subprocess
 
-          signed = base64.b64decode(pathlib.Path("rustdesk/custom.txt").read_text(encoding="ascii").strip())
-          app_name = json.loads(signed[64:]).get("app-name", "")
-          if not app_name or app_name == "RustDesk":
+          app_name = os.environ.get("CUSTOM_CLIENT_APP_NAME", "")
+          if not app_name:
               print("::notice::config sets no app name of its own, nothing to observe")
               raise SystemExit(0)
-          subprocess.run([r"rustdesk\rustdesk.exe", "--get-id"], timeout=300, check=False)
+          subprocess.run([rf"rustdesk\{app_name}.exe", "--get-id"], timeout=300, check=False)
           app_data = pathlib.Path(os.environ["APPDATA"])
           if (app_data / "RustDesk").exists() or not (app_data / app_name).is_dir():
               raise SystemExit("the client did not take the app name from custom.txt")
           print("the client runs under the app name from custom.txt")
+
+      - name: Check the name in the executable
+        if: ${{ env.CUSTOM_CLIENT_APP_NAME != '' }}
+        run: |
+          $info = (Get-Item "rustdesk\$($env:CUSTOM_CLIENT_APP_NAME).exe").VersionInfo
+          if ($info.ProductName -ne $env:CUSTOM_CLIENT_APP_NAME) {
+            throw "the executable carries the product name '$($info.ProductName)'"
+          }
+          Write-Output "product '$($info.ProductName)', company '$($info.CompanyName)', description '$($info.FileDescription)'"
 
       - name: Upload app folder
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -328,10 +368,10 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e "../../rustdesk/${CUSTOM_CLIENT_APP_NAME:-rustdesk}.exe"
           popd
           mkdir -p ./SignOutput
-          mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-x86_64.exe
+          mv ./target/release/rustdesk-portable-packer.exe "./SignOutput/${CUSTOM_CLIENT_FILE_NAME:-rustdesk}-${{ env.VERSION }}-x86_64.exe"
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
@@ -348,13 +388,21 @@ jobs:
         # is x64 / ARM64; the produced Package.msi is globbed since its bin/<platform>/ dir varies.
         run: |
           pushd ./res/msi
-          python preprocess.py --arp -d ../../rustdesk
+          $brand = @()
+          $fileName = 'rustdesk'
+          if ($env:CUSTOM_CLIENT_APP_NAME) {
+            $manufacturer = if ($env:CUSTOM_CLIENT_MANUFACTURER) { $env:CUSTOM_CLIENT_MANUFACTURER } else { $env:CUSTOM_CLIENT_APP_NAME }
+            $brand = @('--app-name', $env:CUSTOM_CLIENT_APP_NAME, '--manufacturer', $manufacturer)
+            $fileName = $env:CUSTOM_CLIENT_FILE_NAME
+          }
+          python preprocess.py --arp -d ../../rustdesk @brand
+          if ($LASTEXITCODE -ne 0) { throw 'preprocess.py failed' }
           nuget restore msi.sln
           $msiPlatform = if ('x86_64' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
-          mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-x86_64.msi
-          sha256sum ../../SignOutput/rustdesk-*.msi
+          mv $msi.FullName "../../SignOutput/$fileName-${{ env.VERSION }}-x86_64.msi"
+          sha256sum ../../SignOutput/*.msi
 
       - name: Upload installers
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

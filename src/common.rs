@@ -2618,7 +2618,11 @@ pub fn read_custom_client(config: &str) {
         log::error!("Failed to decode custom client config");
         return;
     };
-    const KEY: &str = "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=";
+    // A build can verify its custom client config against its own key.
+    const KEY: &str = match option_env!("CUSTOM_CLIENT_ED25519_PUBLIC_KEY") {
+        Some(key) if !key.is_empty() => key,
+        _ => "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=",
+    };
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");
         return;

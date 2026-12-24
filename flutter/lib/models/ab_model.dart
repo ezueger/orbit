@@ -92,6 +92,17 @@ class AbModel {
           _syncFromRecent();
         }
       });
+      // A build can have the address books pulled again every so many seconds,
+      // so that changes made elsewhere arrive without the user asking for them.
+      final refreshSeconds =
+          int.tryParse(bind.mainGetHardOption(key: 'ab-refresh-interval')) ?? 0;
+      if (refreshSeconds > 0) {
+        final seconds = refreshSeconds < 60 ? 60 : refreshSeconds;
+        Timer.periodic(Duration(seconds: seconds), (timer) {
+          if (!listInitialized) return;
+          pullAb(force: ForcePullAb.listAndCurrent, quiet: true);
+        });
+      }
     }
   }
 
@@ -1415,11 +1426,14 @@ class Ab extends BaseAb {
     if (!await _fetchPeers(tmpPeers, quiet: quiet)) {
       ret = false;
     }
+    // A pull in the background that failed leaves the book as it is shown.
+    if (!ret && quiet) return false;
     peers.value = tmpPeers;
     List<AbTag> tmpTags = [];
     if (!await _fetchTags(tmpTags, quiet: quiet)) {
       ret = false;
     }
+    if (!ret && quiet) return false;
     tags.value = tmpTags.map((e) => e.name).toList();
     Map<String, int> tmpTagColors = {};
     for (var t in tmpTags) {

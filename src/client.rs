@@ -94,6 +94,7 @@ use crate::ui_session_interface::SessionPermissionConfig;
 pub use super::lang::*;
 
 mod login_method;
+mod server_password;
 
 #[cfg(not(target_os = "linux"))]
 mod audio_playback;
@@ -3735,6 +3736,10 @@ impl LoginConfigHandler {
                 crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, evt);
             }
         }
+        if server_password::enabled() {
+            // A remembered password has gone to the address book above. None stays here.
+            config.password = Default::default();
+        }
         if config.keyboard_mode.is_empty() {
             if is_keyboard_mode_supported(
                 &KeyboardMode::Map,
@@ -4763,6 +4768,22 @@ pub async fn handle_hash(
         }
         lc.write().unwrap().hash = hash;
         return true;
+    }
+
+    // password kept by the API server
+    if password.is_empty() && !request_approval {
+        let id = lc.read().unwrap().id.clone();
+        if let Some(answer) = server_password::answer(&id, &hash).await {
+            lc.write().unwrap().password_source = Default::default();
+            if let Err(error) =
+                send_login(lc.clone(), String::new(), String::new(), answer, trust, peer).await
+            {
+                interface.on_error(&error.to_string());
+                return false;
+            }
+            lc.write().unwrap().hash = hash;
+            return true;
+        }
     }
 
     let password = if password.is_empty() {

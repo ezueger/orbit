@@ -15,7 +15,10 @@ param(
     # Has to refuse to install over the old client, which came as an EXE.
     [string] $NewMsi = "",
     # Also installs the old client over the new one again.
-    [switch] $Rollback
+    [switch] $Rollback,
+    # Points the clients to a server that is not there. A server that knows the
+    # ID of the test from another device makes the client pick a new one.
+    [switch] $Offline
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,6 +102,13 @@ Get-Process $AppName -ErrorAction SilentlyContinue | Stop-Process -Force
 $file = Join-Path $serviceConfig "$AppName.toml"
 $toml = (Get-Content $file -Raw) -replace "(?m)^(enc_)?id\s*=.*\r?\n", ""
 [IO.File]::WriteAllText($file, "id = '$testId'`n$toml")
+if ($Offline) {
+    $file = Join-Path $serviceConfig "${AppName}2.toml"
+    $toml = if (Test-Path $file) { Get-Content $file -Raw } else { "" }
+    if ($toml -notmatch "(?m)^\[options\]") { $toml += "`n[options]`n" }
+    $toml = $toml -replace "(?m)^\[options\]", "[options]`ncustom-rendezvous-server = '127.0.0.1'"
+    [IO.File]::WriteAllText($file, $toml)
+}
 Start-Service $AppName
 Start-Sleep -Seconds 15
 $null = Invoke-Client "--password", ([guid]::NewGuid().ToString("N").Substring(0, 16))
@@ -110,7 +120,13 @@ Write-Check ($old.Id -eq $testId) "old client: has the ID of the test"
 Write-Check ([bool]$old.Keys) "old client: has a key pair"
 Write-Check ([bool]$old.Password) "old client: has a permanent password"
 Write-Check ($old.Option -eq "use-permanent-password") "old client: has the option"
-if ($script:failed) { throw "the old client is not set up, nothing to compare" }
+if ($script:failed) {
+    if ($old.Id -ne $testId) { Write-Host "        it has $($old.Id.Length) characters" }
+    Get-ChildItem (Split-Path $serviceConfig) -Recurse -Filter *.log |
+        Select-String "UUID_MISMATCH|id updated|Failed to load|toml" |
+        ForEach-Object { Write-Host "        $($_.Line -replace '\d{6,}', '<number>')" }
+    throw "the old client is not set up, nothing to compare"
+}
 
 if ($NewMsi) {
     Write-Host "--- trying the MSI"

@@ -55,4 +55,4 @@ jobs:
           $msi = Get-ChildItem new -Recurse -Filter *.msi
           if (@($new).Count -ne 1 -or @($msi).Count -ne 1) { throw "expected one EXE and one MSI" }
           .\res\custom-client\test_windows_upgrade.ps1 -AppName RustDesk -OldExe .\old.exe `
-            -NewExe $new.FullName -NewMsi $msi.FullName -Rollback
+            -NewExe $new.FullName -NewMsi $msi.FullName -Rollback -Offline

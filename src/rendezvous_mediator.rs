@@ -28,6 +28,7 @@ use hbb_common::{
     },
     udp::FramedSocket,
     webrtc::WebRTCStream,
+    websocket::fallback,
     AddrMangle, IntoTargetAddr, ResultType, Stream, TargetAddr,
 };
 use base::config::keys::*;
@@ -429,6 +430,8 @@ impl RendezvousMediator {
         let mut reg_timeout = MIN_REG_TIMEOUT;
         const MAX_FAILS1: i64 = 2;
         const MAX_FAILS2: i64 = 4;
+        // Unanswered registrations before a client that may fall back leaves UDP.
+        const FALLBACK_FAILS: i64 = 2;
         const DNS_INTERVAL: i64 = 60_000;
         let mut fails = 0;
         let mut last_register_resp: Option<Instant> = None;
@@ -505,6 +508,11 @@ impl RendezvousMediator {
                     if timeout || (last_register_sent.is_none() && expired) {
                         if timeout {
                             fails += 1;
+                            if fails >= FALLBACK_FAILS && fallback::udp_failed() {
+                                log::info!("no answer from {} over UDP, falling back", host);
+                                Self::restart();
+                                return Ok(());
+                            }
                             if fails >= MAX_FAILS2 {
                                 Config::update_latency(&host, -1);
                                 old_latency = 0;
@@ -638,6 +646,8 @@ impl RendezvousMediator {
         let host = check_port(&host, RENDEZVOUS_PORT);
         log::info!("start tcp: {}", hbb_common::websocket::check_ws(&host));
         let mut conn = connect_tcp(host.clone(), CONNECT_TIMEOUT).await?;
+        // On a fallback this connection lasts only as long as the fallback is kept.
+        let on_fallback = fallback::holds();
         let key = crate::get_key(true).await;
         crate::secure_tcp(&mut conn, &key).await?;
         let mut rz = Self {
@@ -676,6 +686,11 @@ impl RendezvousMediator {
                     if SHOULD_EXIT.load(Ordering::SeqCst) {
                         break;
                     }
+                    if on_fallback && !fallback::holds() {
+                        log::info!("fallback of {} has run out, trying native again", host);
+                        Self::restart();
+                        break;
+                    }
                     // https://www.emqx.com/en/blog/mqtt-keep-alive
                     if last_recv_msg.elapsed().as_millis() as u64 > rz.keep_alive as u64 * 3 / 2 {
                         bail!("Rendezvous connection is timeout");
@@ -694,6 +709,15 @@ impl RendezvousMediator {
 
     pub async fn start(server: ServerPtr, host: String) -> ResultType<()> {
         log::info!("start rendezvous mediator of {}", host);
+        if fallback::holds() {
+            // UDP got no answer. When this way breaks too, or the network changes under it,
+            // the next attempt starts over with UDP.
+            let res = Self::start_tcp(server, host).await;
+            if res.is_err() {
+                fallback::reset();
+            }
+            return res;
+        }
         //If the investment agent type is http or https, then tcp forwarding is enabled.
         if (cfg!(debug_assertions) && option_env!("TEST_TCP").is_some())
             || Config::is_proxy()

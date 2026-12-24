@@ -24,6 +24,12 @@ The client shows these fixed settings as links, each an https address:
   privacy-url         privacy statement
   website-url         website
 
+And this one as a switch:
+
+  websocket-fallback  Y lets the client go to its servers over wss on its own
+                      when the native ports are blocked; it needs a server
+                      name, not an address, and an api-server with https
+
 sign --default KEY=VALUE adds a fixed setting the config does not set itself;
 a build uses it to name its own source.
 """

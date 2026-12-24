@@ -1066,6 +1066,21 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
     }
 }
 
+// The key a build verifies its custom client config against, if it has its own.
+const OWN_CUSTOM_CLIENT_KEY: Option<&str> = match option_env!("CUSTOM_CLIENT_ED25519_PUBLIC_KEY") {
+    Some(key) if !key.is_empty() => Some(key),
+    _ => None,
+};
+
+/// Whether this build has a channel to look for updates on.
+///
+/// The stock channel serves stock builds only: its packages verify a custom
+/// client config against the stock key, so a build with its own key would lose
+/// its config with the first update.
+pub fn has_update_channel() -> bool {
+    OWN_CUSTOM_CLIENT_KEY.is_none()
+}
+
 pub fn check_software_update() {
     if is_custom_client() {
         return;
@@ -1186,6 +1201,10 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if !has_update_channel() {
+        clear_software_update_url();
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -2619,9 +2638,9 @@ pub fn read_custom_client(config: &str) {
         return;
     };
     // A build can verify its custom client config against its own key.
-    const KEY: &str = match option_env!("CUSTOM_CLIENT_ED25519_PUBLIC_KEY") {
-        Some(key) if !key.is_empty() => key,
-        _ => "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=",
+    const KEY: &str = match OWN_CUSTOM_CLIENT_KEY {
+        Some(key) => key,
+        None => "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=",
     };
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");

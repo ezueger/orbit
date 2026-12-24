@@ -608,7 +608,8 @@ class _GeneralState extends State<_General> {
           kOptionEnableCheckUpdate,
           isServer: false,
         ),
-      if (showAutoUpdate)
+      if (showAutoUpdate &&
+          bind.mainGetCommonSync(key: 'has-update-channel') == 'true')
         _OptionCheckBox(
           context,
           'Auto update',

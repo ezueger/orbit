@@ -59,8 +59,8 @@ def fail(message):
     raise SystemExit(message)
 
 
-def read_app_name(path):
-    """Returns the app name of a custom.txt, or None if it names no app."""
+def read_config(path):
+    """Returns the config of a custom.txt. The client checks the signature."""
     try:
         signed = base64.b64decode(Path(path).read_text(encoding="ascii").strip(), validate=True)
     except OSError as error:
@@ -71,7 +71,13 @@ def read_app_name(path):
         config = json.loads(signed[SIGNATURE_SIZE:])
     except (UnicodeDecodeError, json.JSONDecodeError):
         fail(f"{path} does not hold a config")
-    app_name = config.get("app-name") if isinstance(config, dict) else None
+    return config if isinstance(config, dict) else {}
+
+
+def read_app_name(path):
+    """Returns the app name of a custom.txt, or None if it names no app."""
+    config = read_config(path)
+    app_name = config.get("app-name")
     if not app_name or app_name == STOCK_APP_NAME:
         return None
     if not isinstance(app_name, str) or not APP_NAME_PATTERN.match(app_name):

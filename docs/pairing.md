@@ -70,7 +70,8 @@ A grant stands for the password and nothing else. Two-factor code, address white
 click stay in force. A trusted device does not replace the two-factor code here.
 
 A session that began with a grant or a guest password cannot switch sides: the session that comes back
-begins without a login and would know neither the limits nor the end of the access.
+begins without a login and would know neither the limits nor the end of the access. The client says so
+itself where it knows that it got in with a grant.
 
 ## Pairing
 
@@ -101,7 +102,8 @@ The device takes the document from the session or from a heartbeat, whichever co
 
 1. Signature, type and `id` have to fit and `seq` has to be higher than the stored one.
 2. From the first valid document on the preset password is off for good. A password set on the device and
-   the one-time password stay valid.
+   the one-time password stay valid. The preset password cannot be set as the password of the device:
+   while it is on, setting it removes the password of the device, and once it is off the device refuses it.
 3. If `pk` is not its key, it stores `seq` and nothing else: it lost its configuration and has to be
    paired again.
 4. After a release on the device only a document counts whose `req` answers a request signed since then.
@@ -114,8 +116,8 @@ Installing a copy that ran without installation takes its file along.
 
 ## Release
 
-The server can release a device; the device learns it with the next heartbeat. On the device somebody who
-can unlock the security settings ends the pairing: the device refuses every grant at once and sends
+The main window shows whom the device belongs to. The server can release a device; the device learns it
+with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing: the device refuses every grant at once and sends
 `release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
 that state.
 

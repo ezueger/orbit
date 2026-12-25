@@ -237,6 +237,8 @@ pub fn set_options(options: HashMap<String, String>) -> ResultType<()> {
 }
 
 pub fn set_password(value: &str) -> ResultType<bool> {
+    #[cfg(not(target_os = "ios"))]
+    let value = crate::pairing::host::new_password(value)?;
     change(changes_password(value), || {
         Ok(Config::set_permanent_password(value))
     })

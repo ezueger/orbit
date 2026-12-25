@@ -2,8 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+
+/// Asks whether to end the pairing of this device, and does it.
+void endPairingDialog(VoidCallback onEnded) {
+  CommonConfirmDialog(gFFI.dialogManager, translate('pairing_end_tip'),
+      () async {
+    await bind.mainSetCommon(key: 'release-pairing', value: '');
+    onEnded();
+  });
+}
 
 /// Asks what a session wants to know about the pairing of the device at the other end. [team] is
 /// the team of the user, empty without one.

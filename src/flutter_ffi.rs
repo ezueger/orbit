@@ -2806,6 +2806,8 @@ pub fn main_get_common(key: String) -> String {
         return crate::common::has_update_channel().to_string();
     } else if key == "pairing" {
         return ui_interface::get_pairing().unwrap_or_default();
+    } else if key == "password-refusal" {
+        return ui_interface::get_password_refusal();
     } else {
         if key.starts_with("download-data-") {
             let id = key.replace("download-data-", "");
@@ -3067,6 +3069,8 @@ pub fn session_get_common(
             s.is_screenshot_supported().to_string()
         } else if key == "login_method" {
             s.lc.read().unwrap().get_login_method().to_owned()
+        } else if key == "is-opened-by-grant" {
+            s.lc.read().unwrap().pairing.is_opened_by_grant().to_string()
         } else {
             "".to_owned()
         };

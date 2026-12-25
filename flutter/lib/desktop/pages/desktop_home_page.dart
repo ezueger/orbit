@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
+import 'package:flutter_hbb/common/widgets/pairing.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
@@ -52,6 +53,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   final RxBool _editHover = false.obs;
   final RxBool _block = false.obs;
+  // Whom this device belongs to, as the service tells it. Empty if it cannot be paired.
+  final RxString _pairing = ''.obs;
+  var _pairingAge = 0;
 
   final GlobalKey _childKey = GlobalKey();
 
@@ -92,6 +96,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (!isOutgoingOnly) buildPairingBoard(context),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -384,6 +389,82 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ],
       ),
     );
+  }
+
+  Future<void> _fetchPairing() async {
+    _pairing.value = await bind.mainGetCommon(key: 'pairing');
+  }
+
+  Widget buildPairingBoard(BuildContext context) {
+    final RxBool endHover = false.obs;
+    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+    return Obx(() {
+      if (_pairing.value.isEmpty) return const Offstage();
+      final status = jsonDecode(_pairing.value);
+      final String? owner = status['owner'];
+      return Container(
+        margin: const EdgeInsets.only(left: 20.0, right: 16, bottom: 13),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 2, color: MyTheme.accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 7),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // No AutoSizeText: it cannot tell IntrinsicHeight how high it is.
+                      Text(
+                        translate('Owner'),
+                        style: TextStyle(
+                            fontSize: 14, color: textColor?.withOpacity(0.5)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              owner ??
+                                  translate(status['refuses_grants'] == true
+                                      ? 'pairing_ended_tip'
+                                      : 'pairing_none_tip'),
+                              style:
+                                  TextStyle(fontSize: owner != null ? 15 : 12),
+                            ),
+                          ),
+                          if (status['can_release'] == true &&
+                              !bind.isDisableSettings())
+                            InkWell(
+                              child: Tooltip(
+                                message: translate('End pairing'),
+                                child: Obx(
+                                  () => Icon(
+                                    Icons.link_off,
+                                    color: endHover.value
+                                        ? textColor
+                                        : Color(0xFFDDDDDD),
+                                    size: 22,
+                                  ).marginOnly(right: 8),
+                                ),
+                              ),
+                              onTap: () => unlockSecuritySettings(
+                                  () => endPairingDialog(_fetchPairing)),
+                              onHover: (value) => endHover.value = value,
+                            ),
+                        ],
+                      ).marginOnly(top: 6),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   buildTip(BuildContext context) {
@@ -723,6 +804,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         systemError = error;
         setState(() {});
       }
+      if (_pairingAge++ % 3 == 0) {
+        await _fetchPairing();
+      }
       final v = await mainGetBoolOption(kOptionStopService);
       if (v != svcStopped.value) {
         svcStopped.value = v;
@@ -964,8 +1048,10 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
       }
       final ok = await bind.mainSetPermanentPasswordWithResult(password: pass);
       if (!ok) {
+        final refusal = await bind.mainGetCommon(key: 'password-refusal');
         setState(() {
-          errMsg0 = '${translate('Prompt')}: ${translate("Failed")}';
+          errMsg0 =
+              '${translate('Prompt')}: ${translate(refusal.isEmpty ? "Failed" : refusal)}';
         });
         return;
       }

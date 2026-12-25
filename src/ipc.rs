@@ -1053,6 +1053,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "temporary-password" {
                     password::update_temporary_password();
                 } else if name == "permanent-password" {
+                    let mut preset_password_off = false;
                     if Config::is_disable_change_permanent_password() {
                         log::warn!("Changing permanent password is disabled");
                         updated = false;
@@ -1067,6 +1068,8 @@ async fn handle(data: Data, stream: &mut Connection) {
                                 Ok(updated) => updated,
                                 Err(error) => {
                                     log::error!("Password change rejected: {error}");
+                                    preset_password_off =
+                                        error.is::<crate::pairing::host::PresetPasswordOff>();
                                     false
                                 }
                             };
@@ -1074,7 +1077,14 @@ async fn handle(data: Data, stream: &mut Connection) {
                     // Explicitly ACK/NACK permanent-password writes. This allows UIs/FFI to
                     // distinguish "accepted by daemon" vs "IPC send succeeded" without
                     // reading back any secret.
-                    let ack = if updated { "Y" } else { "N" }.to_owned();
+                    let ack = if updated {
+                        "Y"
+                    } else if preset_password_off {
+                        crate::pairing::host::PresetPasswordOff::ACK
+                    } else {
+                        "N"
+                    }
+                    .to_owned();
                     allow_err!(stream.send(&Data::Config((name.clone(), Some(ack)))).await);
                 } else if name == "pairing" {
                     // The only change from outside: nobody owns this device any more.
@@ -1971,6 +1981,9 @@ async fn set_permanent_password_with_ack_async(v: String) -> ResultType<bool> {
     if let Some(Data::Config((name2, Some(v)))) = c.next_timeout(ms_timeout).await? {
         if name2 == "permanent-password" {
             let v = v.trim();
+            if v == crate::pairing::host::PresetPasswordOff::ACK {
+                return Err(crate::pairing::host::PresetPasswordOff.into());
+            }
             let ok = v == "Y";
             if ok {
                 #[cfg(target_os = "windows")]

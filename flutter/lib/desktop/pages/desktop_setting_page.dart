@@ -27,6 +27,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
+import '../../common/widgets/pairing.dart';
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
@@ -1079,11 +1080,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             if (status['can_release'])
               _Button(
                   'End pairing',
-                  () => CommonConfirmDialog(
-                          gFFI.dialogManager, translate('pairing_end_tip'),
-                          () async {
-                        await bind.mainSetCommon(
-                            key: 'release-pairing', value: '');
+                  () => endPairingDialog(() {
                         if (mounted) setState(() {});
                       }),
                   enabled: !locked),
@@ -3144,6 +3141,19 @@ Widget _SubLabeledWidget(BuildContext context, String label, Widget child,
   ).marginOnly(left: _kContentHSubMargin);
 }
 
+/// Asks for what unlocks the security settings: the unlock PIN, or the rights of an administrator.
+Future<void> unlockSecuritySettings(Function() onUnlock) async {
+  final unlockPin = bind.mainGetUnlockPin();
+  if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+    bool checked = await callMainCheckSuperUserPermission();
+    if (checked) {
+      onUnlock();
+    }
+  } else {
+    checkUnlockPinDialog(unlockPin, onUnlock);
+  }
+}
+
 Widget _lock(
   bool locked,
   String label,
@@ -3169,17 +3179,7 @@ Widget _lock(
                             ),
                             Text(translate(label)).marginOnly(left: 5),
                           ]).marginSymmetric(vertical: 2)),
-                  onPressed: () async {
-                    final unlockPin = bind.mainGetUnlockPin();
-                    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-                      bool checked = await callMainCheckSuperUserPermission();
-                      if (checked) {
-                        onUnlock();
-                      }
-                    } else {
-                      checkUnlockPinDialog(unlockPin, onUnlock);
-                    }
-                  },
+                  onPressed: () => unlockSecuritySettings(onUnlock),
                 ).marginSymmetric(horizontal: 2, vertical: 4),
               ).marginOnly(left: _kCardLeftMargin),
             ).marginOnly(top: 10),

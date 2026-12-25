@@ -68,6 +68,8 @@ lazy_static::lazy_static! {
         video_conn_count: 0,
     }));
     static ref ASYNC_JOB_STATUS : Arc<Mutex<String>> = Default::default();
+    // Why the last permanent password was not taken, if there is more to say than that it failed.
+    static ref PASSWORD_REFUSAL: Mutex<String> = Default::default();
     static ref ASYNC_HTTP_STATUS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
     static ref TEMPORARY_PASSWD : Arc<Mutex<String>> = Arc::new(Mutex::new("".to_owned()));
     static ref IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS : Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
@@ -685,10 +687,20 @@ pub fn get_pairing() -> Option<String> {
     #[cfg(target_os = "android")]
     return crate::pairing::host::status();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    ipc::get_config("pairing").unwrap_or_else(|error| {
-        log::error!("Failed to ask for the pairing of this device: {error}");
-        None
-    })
+    {
+        // The main window asks again and again.
+        if !crate::pairing::enabled() {
+            return None;
+        }
+        ipc::get_config("pairing").unwrap_or_else(|error| {
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                error,
+                "Failed to ask for the pairing of this device: {error}"
+            );
+            None
+        })
+    }
 }
 
 pub fn release_pairing() {
@@ -710,6 +722,7 @@ pub fn is_local_permanent_password_set() -> bool {
 }
 
 pub fn set_permanent_password_with_result(password: String) -> bool {
+    PASSWORD_REFUSAL.lock().unwrap().clear();
     if config::Config::is_disable_change_permanent_password() {
         return false;
     }
@@ -719,6 +732,7 @@ pub fn set_permanent_password_with_result(password: String) -> bool {
             Ok(updated) => updated,
             Err(error) => {
                 log::error!("Password change rejected: {error}");
+                note_password_refusal(&error);
                 false
             }
         };
@@ -729,10 +743,23 @@ pub fn set_permanent_password_with_result(password: String) -> bool {
             Ok(ok) => ok,
             Err(err) => {
                 log::warn!("Failed to set permanent password via IPC: {err}");
+                note_password_refusal(&err);
                 false
             }
         }
     }
+}
+
+fn note_password_refusal(_error: &hbb_common::anyhow::Error) {
+    #[cfg(not(target_os = "ios"))]
+    if _error.is::<crate::pairing::host::PresetPasswordOff>() {
+        *PASSWORD_REFUSAL.lock().unwrap() = _error.to_string();
+    }
+}
+
+/// Empty if the last permanent password was taken or just failed.
+pub fn get_password_refusal() -> String {
+    PASSWORD_REFUSAL.lock().unwrap().clone()
 }
 
 #[inline]

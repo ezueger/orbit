@@ -78,6 +78,11 @@ impl Peer {
     fn has_auth(&self, auth: Auth) -> bool {
         self.auth == auth.as_str()
     }
+
+    /// Such a session cannot switch sides, and the device would say so too late.
+    pub fn is_opened_by_grant(&self) -> bool {
+        self.has_auth(Auth::Grant)
+    }
 }
 
 struct Device {
@@ -448,5 +453,13 @@ mod tests {
         assert!(!peer("one_time_password", false));
         assert!(!peer("approval", false));
         assert!(!peer("", false));
+
+        let mut by_grant = Peer::default();
+        assert!(!by_grant.is_opened_by_grant());
+        by_grant.login_answered(&LoginResponse {
+            session_auth: "grant".to_owned(),
+            ..Default::default()
+        });
+        assert!(by_grant.is_opened_by_grant());
     }
 }

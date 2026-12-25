@@ -7,13 +7,14 @@ use hbb_common::{
     bail,
     config::{self, Config},
     log,
-    sodiumoxide::{crypto::sign, randombytes::randombytes_into},
+    sodiumoxide::{crypto::sign, randombytes::randombytes_into, utils::memcmp},
     ResultType,
 };
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     convert::TryInto,
+    fmt,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -24,6 +25,45 @@ const GRANT_TIMEOUT: Duration = Duration::from_secs(120);
 
 lazy_static::lazy_static! {
     static ref HOST: Mutex<Host> = Mutex::new(Host::load());
+    /// The preset password once it is off.
+    static ref FORMER_PRESET_PASSWORD: Mutex<PresetPassword> = Default::default();
+}
+
+#[derive(Clone, Default)]
+struct PresetPassword {
+    storage: String,
+    salt: String,
+}
+
+impl PresetPassword {
+    fn matches(&self, password: &str) -> bool {
+        if self.storage.is_empty() || password.is_empty() {
+            return false;
+        }
+        if self.salt.is_empty() {
+            return self.storage == password;
+        }
+        let password = config::compute_permanent_password_h1(password, &self.salt);
+        config::decode_preset_password_h1_from_storage(&self.storage)
+            .map_or(false, |preset| memcmp(&preset, &password))
+    }
+}
+
+/// The preset password is off, so it cannot become the password of the device either.
+#[derive(Debug)]
+pub struct PresetPasswordOff;
+
+impl fmt::Display for PresetPasswordOff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The preset password is off on this device")
+    }
+}
+
+impl std::error::Error for PresetPasswordOff {}
+
+impl PresetPasswordOff {
+    /// What the process that holds the password answers to the one that wanted to set it.
+    pub const ACK: &'static str = "preset-password-off";
 }
 
 struct Host {
@@ -88,8 +128,35 @@ pub fn import(config: &Path) -> ResultType<()> {
 
 fn turn_off_preset_password() {
     let mut settings = config::HARD_SETTINGS.write().unwrap();
-    settings.remove("password");
-    settings.remove("salt");
+    let storage = settings.remove("password");
+    let salt = settings.remove("salt");
+    drop(settings);
+    keep_former_preset_password(storage, salt);
+}
+
+/// Keeps what is needed to recognize the preset password after it was turned off.
+pub fn keep_former_preset_password(storage: Option<String>, salt: Option<String>) {
+    if let Some(storage) = storage {
+        *FORMER_PRESET_PASSWORD.lock().unwrap() = PresetPassword {
+            storage,
+            salt: salt.unwrap_or_default(),
+        };
+    }
+}
+
+/// What to store when somebody sets `password` on this device. The preset password never becomes
+/// the password of the device: it would stay valid when a pairing turns the preset one off.
+pub fn new_password(password: &str) -> Result<&str, PresetPasswordOff> {
+    if !super::enabled() {
+        return Ok(password);
+    }
+    if FORMER_PRESET_PASSWORD.lock().unwrap().matches(password) {
+        return Err(PresetPasswordOff);
+    }
+    let (storage, salt) = Config::get_preset_password_storage_and_salt();
+    let preset = PresetPassword { storage, salt };
+    // Without a password of its own the device takes the preset one.
+    Ok(if preset.matches(password) { "" } else { password })
 }
 
 impl Host {
@@ -370,5 +437,32 @@ impl Access {
 impl Drop for Access {
     fn drop(&mut self) {
         host().connections.remove(&self.connection);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_preset_password_is_recognized() {
+        let plain = PresetPassword {
+            storage: "Preset-1".to_owned(),
+            salt: String::new(),
+        };
+        assert!(plain.matches("Preset-1"));
+        assert!(!plain.matches("preset-1"));
+        assert!(!PresetPassword::default().matches(""));
+        assert!(!PresetPassword::default().matches("Preset-1"));
+
+        let salt = "salt";
+        let h1 = config::compute_permanent_password_h1("Preset-1", salt);
+        let hashed = PresetPassword {
+            storage: format!("00{}", crate::encode64(h1)),
+            salt: salt.to_owned(),
+        };
+        assert!(hashed.matches("Preset-1"));
+        assert!(!hashed.matches("Preset-2"));
+        assert!(!hashed.matches(&hashed.storage));
     }
 }

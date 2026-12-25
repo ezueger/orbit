@@ -18,7 +18,7 @@ Icons and logos come from a directory of brand assets. Every file is optional:
 
   icon.ico         executables, installer, shortcuts
   icon.png         window and tray icon
-  logo.png         logo on the main window, at most 300 x 60
+  logo.png         logo on the main window, at most 300 x 96
   logo_light.png   logo for the light theme
   logo_dark.png    logo for the dark theme
   License.rtf      text the installer asks the user to accept

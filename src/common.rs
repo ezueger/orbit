@@ -2705,8 +2705,8 @@ pub fn read_custom_client(config: &str) {
     // is up already.
     #[cfg(not(target_os = "ios"))]
     if crate::pairing::host::is_preset_password_off() {
-        data.remove("password");
-        data.remove("salt");
+        let mut take = |key: &str| Some(data.remove(key)?.as_str()?.to_owned());
+        crate::pairing::host::keep_former_preset_password(take("password"), take("salt"));
     }
     for (k, v) in data {
         if let Some(v) = v.as_str() {

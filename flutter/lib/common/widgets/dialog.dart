@@ -1818,6 +1818,14 @@ Future<bool?> _showConnEndAuditDialogCloseCanceled({
 
 void showConfirmSwitchSidesDialog(
     SessionID sessionId, String id, OverlayDialogManager dialogManager) async {
+  // The device refuses, but its answer comes after this side has closed the connection.
+  final openedByGrant = bind.sessionGetCommonSync(
+      sessionId: sessionId, key: 'is-opened-by-grant', param: '');
+  if (openedByGrant == 'true') {
+    msgBox(sessionId, 'custom-nook-nocancel-hasclose', 'Switch Sides',
+        'Switching sides needs the password of the device', '', dialogManager);
+    return;
+  }
   dialogManager.show((setState, close, context) {
     submit() async {
       await bind.sessionSwitchSides(sessionId: sessionId);

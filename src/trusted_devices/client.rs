@@ -75,6 +75,12 @@ impl Session {
         })
     }
 
+    /// The key of the device, if this connection is encrypted for it.
+    pub fn verified_key(&self) -> Option<&[u8]> {
+        let key = self.credentials.as_ref()?.issuer.public_key.as_ref()?;
+        Some(&key[..])
+    }
+
     pub async fn login(&mut self, mut message: Message) -> ResultType<Message> {
         self.supported = false;
         self.requested = false;

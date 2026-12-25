@@ -2701,6 +2701,13 @@ pub fn read_custom_client(config: &str) {
             true,
         );
     }
+    // The preset password of a device that was paired stays off. This can run again when the server
+    // is up already.
+    #[cfg(not(target_os = "ios"))]
+    if crate::pairing::host::is_preset_password_off() {
+        data.remove("password");
+        data.remove("salt");
+    }
     for (k, v) in data {
         if let Some(v) = v.as_str() {
             config::HARD_SETTINGS

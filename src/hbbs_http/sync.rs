@@ -50,6 +50,11 @@ pub fn signal_receiver() -> broadcast::Receiver<Vec<i32>> {
     SENDER.lock().unwrap().subscribe()
 }
 
+#[cfg(not(target_os = "ios"))]
+pub fn disconnect(conns: Vec<i32>) {
+    SENDER.lock().unwrap().send(conns).ok();
+}
+
 #[cfg(not(any(target_os = "ios")))]
 fn start_hbbs_sync() -> broadcast::Sender<Vec<i32>> {
     let (tx, _rx) = broadcast::channel::<Vec<i32>>(16);
@@ -253,6 +258,9 @@ async fn start_hbbs_sync_async() {
                 }
                 let modified_at = LocalConfig::get_option("strategy_timestamp").parse::<i64>().unwrap_or(0);
                 v["modified_at"] = json!(modified_at);
+                if let Some(pairing) = crate::pairing::host::heartbeat() {
+                    v["pairing"] = pairing;
+                }
                 let response = crate::post_request(url, v.to_string(), "").await;
                 if let Err(err) = &response {
                     hbb_common::throttled_log!(API_LOG_INTERVAL, warn, "Heartbeat failed: {err:?}");
@@ -264,6 +272,10 @@ async fn start_hbbs_sync_async() {
                             config::Status::set("sysinfo_hash", "".to_owned());
                             log::info!("sysinfo required to forcely update");
                         }
+                        crate::pairing::host::handle_heartbeat(
+                            rsp.remove("pairing"),
+                            rsp.remove("guest"),
+                        );
                         if let Some(conns)  = rsp.remove("disconnect") {
                                 if let Ok(conns) = serde_json::from_value::<Vec<i32>>(conns) {
                                     SENDER.lock().unwrap().send(conns).ok();

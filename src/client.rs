@@ -1026,6 +1026,8 @@ impl Client {
                             peer_nat_type = ph.nat_type();
                             is_local = ph.is_local();
                             signed_id_pk = ph.pk.into();
+                            interface.get_lch().write().unwrap().pairing.signed_id_pk =
+                                signed_id_pk.clone();
                             relay_server = ph.relay_server;
                             peer_addr = AddrMangle::decode(&ph.socket_addr);
                             feedback = ph.feedback;
@@ -1075,6 +1077,8 @@ impl Client {
                             }
                         }
                         signed_id_pk = rr.pk().into();
+                        interface.get_lch().write().unwrap().pairing.signed_id_pk =
+                            signed_id_pk.clone();
                         let mut webrtc_bridge_stop = None;
                         let mut webrtc_for_connect = None;
                         if !rr.webrtc_sdp_answer.is_empty() {
@@ -2886,6 +2890,7 @@ pub struct LoginConfigHandler {
     pub enable_trusted_devices: bool,
     pub record_state: bool,
     pub record_permission: bool,
+    pub pairing: crate::pairing::client::Peer,
 }
 
 impl Deref for LoginConfigHandler {
@@ -4702,6 +4707,27 @@ pub async fn handle_hash(
             return false;
         }
     }
+    let request_approval = lc.read().unwrap().skips_saved_password();
+    // grant of the API server, which the peer takes instead of a password
+    let mut granted = false;
+    if !request_approval {
+        use crate::pairing::client::{request_access, Access};
+        // Only these sessions can ask the user.
+        let can_ask = cfg!(feature = "flutter")
+            && !matches!(
+                lc.read().unwrap().conn_type,
+                ConnType::PORT_FORWARD | ConnType::RDP
+            );
+        match request_access(&lc, &hash, trust).await {
+            Access::Granted => granted = true,
+            Access::KeyChanged if can_ask => {
+                // The answer comes back here.
+                interface.msgbox("pairing-key-changed", "Pairing", "", "");
+                return true;
+            }
+            _ => {}
+        }
+    }
     // last password
     let mut password = lc.read().unwrap().password.clone();
     // preset password
@@ -4754,14 +4780,12 @@ pub async fn handle_hash(
 
     lc.write().unwrap().password = password.clone();
 
-    let request_approval = lc.read().unwrap().skips_saved_password();
-
     let is_terminal_admin = lc.read().unwrap().is_terminal_admin;
     let is_terminal = lc.read().unwrap().conn_type.eq(&ConnType::TERMINAL);
     if is_terminal && is_terminal_admin {
         if request_approval {
             interface.msgbox("terminal-admin-login-request-approval", "", "", "");
-        } else if password.is_empty() {
+        } else if password.is_empty() && !granted {
             interface.msgbox("terminal-admin-login-password", "", "", "");
         } else {
             interface.msgbox("terminal-admin-login", "", "", "");
@@ -4771,7 +4795,7 @@ pub async fn handle_hash(
     }
 
     // password kept by the API server
-    if password.is_empty() && !request_approval {
+    if password.is_empty() && !request_approval && !granted {
         let id = lc.read().unwrap().id.clone();
         if let Some(answer) = server_password::answer(&id, &hash).await {
             lc.write().unwrap().password_source = Default::default();
@@ -4788,7 +4812,7 @@ pub async fn handle_hash(
 
     let password = if password.is_empty() {
         // login without password, the remote side can click accept
-        if !request_approval {
+        if !request_approval && !granted {
             interface.msgbox("input-password", "Password Required", "", "");
         }
         Vec::new()
@@ -4867,10 +4891,13 @@ async fn send_login(
     trust: &mut crate::trusted_devices::client::Session,
     peer: &mut Stream,
 ) -> ResultType<()> {
-    let msg_out = lc
+    let mut msg_out = lc
         .read()
         .unwrap()
         .create_login_msg(os_username, os_password, password);
+    if let Some(message::Union::LoginRequest(lr)) = msg_out.union.as_mut() {
+        lr.connection_grant = std::mem::take(&mut lc.write().unwrap().pairing.grant);
+    }
     let msg_out = trust.login(msg_out).await?;
     peer.send(&msg_out).await
 }
@@ -4913,10 +4940,13 @@ pub async fn handle_login_from_ui(
         res[..].into()
     };
     lc.write().unwrap().password = hash_password.clone();
-    let mut hasher2 = Sha256::new();
-    hasher2.update(&hash_password[..]);
-    hasher2.update(&lc.read().unwrap().hash.challenge);
-    hash_password = hasher2.finalize()[..].to_vec();
+    // With a grant no password is not a wrong one.
+    if !hash_password.is_empty() || lc.read().unwrap().pairing.grant.is_empty() {
+        let mut hasher2 = Sha256::new();
+        hasher2.update(&hash_password[..]);
+        hasher2.update(&lc.read().unwrap().hash.challenge);
+        hash_password = hasher2.finalize()[..].to_vec();
+    }
 
     send_login(
         lc.clone(),
@@ -5086,6 +5116,7 @@ pub enum Data {
     NewVoiceCall,
     CloseVoiceCall,
     ContinueInsecureConnection,
+    Pairing(crate::pairing::client::Answer),
     ResetDecoder(Option<usize>),
     RenameFile((i32, String, String, bool)),
     TakeScreenshot((i32, String)),

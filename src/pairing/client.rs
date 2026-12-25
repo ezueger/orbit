@@ -1,0 +1,452 @@
+//! The side that controls: it gets in with a grant of the API server instead of a password, and
+//! offers to pair the device at the other end.
+
+use crate::{
+    client::{Data, Interface, LoginConfigHandler},
+    hbbs_http::user_api,
+    trusted_devices::client::Session,
+};
+use base::{
+    message_proto::{self, Hash, LoginResponse, Message, Misc, Pairing},
+    pairing::Auth,
+};
+use hbb_common::{
+    anyhow::{self, anyhow},
+    bail, config, log,
+    protobuf::Message as _,
+    rendezvous_proto::IdPk,
+    sodiumoxide::crypto::sign,
+    timeout,
+    tokio::{self, sync::oneshot},
+    ResultType,
+};
+use serde::de::DeserializeOwned;
+use serde_derive::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    fmt,
+    sync::RwLock,
+    time::{Duration, Instant},
+};
+
+const PATH_CONNECT: &str = "/api/orbit/connect";
+const PATH_START: &str = "/api/orbit/pair/start";
+const PATH_COMPLETE: &str = "/api/orbit/pair/complete";
+/// The option of a peer whose user does not want to be asked again.
+const OPTION_DO_NOT_ASK: &str = "pairing-do-not-ask";
+/// In milliseconds. Every connection waits for the grant, also one that has a password.
+const CONNECT_TIMEOUT: u64 = 4_000;
+const PAIR_TIMEOUT: u64 = 10_000;
+const DEVICE_TIMEOUT: u64 = 20_000;
+/// How long a session goes without grants after the API server did not answer. A window with many
+/// tunnels would wait for each of them.
+const PAUSE: Duration = Duration::from_secs(60);
+
+/// What a session knows about the device at the other end.
+#[derive(Default)]
+pub struct Peer {
+    /// Its id and key, signed by the rendezvous server.
+    pub signed_id_pk: Vec<u8>,
+    /// Goes out with the next login.
+    pub grant: String,
+    /// The key the user went on with although the API server knows the device with another one.
+    accepted_key: Option<Vec<u8>>,
+    /// When the API server did not answer.
+    failed: Option<Instant>,
+    /// Whether the user was asked. A session that reconnects does not ask again.
+    asked: bool,
+    /// How the session began and whether the device was paired then, in the words of the device.
+    auth: String,
+    paired: bool,
+}
+
+impl Peer {
+    pub fn accept_new_key(&mut self, trust: &Session) {
+        self.accepted_key = trust.verified_key().map(|pk| pk.to_vec());
+    }
+
+    pub fn login_answered(&mut self, response: &LoginResponse) {
+        self.auth = response.session_auth.clone();
+        self.paired = response.paired;
+    }
+
+    /// Whoever got in with a one-time password or by a click on the other side was let in once.
+    fn can_be_paired(&self) -> bool {
+        !self.paired && (self.has_auth(Auth::PermanentPassword) || self.has_auth(Auth::Grant))
+    }
+
+    fn has_auth(&self, auth: Auth) -> bool {
+        self.auth == auth.as_str()
+    }
+}
+
+struct Device {
+    id: String,
+    pk: Vec<u8>,
+    signed_id_pk: Vec<u8>,
+}
+
+impl Device {
+    /// Only if the connection is encrypted for the very key that goes to the API server.
+    /// Otherwise the answer could be meant for somebody in between.
+    fn verified(login: &LoginConfigHandler, trust: &Session) -> Option<Self> {
+        if login.other_server.is_some() {
+            return None;
+        }
+        let pk = trust.verified_key()?;
+        let signed_id_pk = &login.pairing.signed_id_pk;
+        let signed = IdPk::parse_from_bytes(signed_id_pk.get(sign::SIGNATUREBYTES..)?).ok()?;
+        (signed.id == login.get_id() && signed.pk[..] == pk[..]).then(|| Self {
+            id: signed.id,
+            pk: pk.to_vec(),
+            signed_id_pk: signed_id_pk.clone(),
+        })
+    }
+
+    fn signed_id_pk(&self) -> String {
+        crate::encode64(&self.signed_id_pk)
+    }
+}
+
+/// The server does not do what it was asked for.
+#[derive(Debug, Deserialize)]
+struct Refusal {
+    error: String,
+    #[serde(default)]
+    message: String,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.message.is_empty() {
+            f.write_str(&self.error)
+        } else {
+            f.write_str(&self.message)
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+fn is_refused_with(error: &anyhow::Error, code: &str) -> bool {
+    error
+        .downcast_ref::<Refusal>()
+        .map_or(false, |refusal| refusal.error == code)
+}
+
+async fn call<T: DeserializeOwned>(path: &str, body: Value, milliseconds: u64) -> ResultType<T> {
+    let (status, answer) = user_api::post(path, body.to_string(), milliseconds).await?;
+    parse_answer(status, &answer)
+}
+
+fn parse_answer<T: DeserializeOwned>(status: u16, answer: &str) -> ResultType<T> {
+    if status == 200 {
+        return Ok(serde_json::from_str(answer)?);
+    }
+    match serde_json::from_str::<Refusal>(answer) {
+        Ok(refusal) => Err(refusal.into()),
+        Err(_) => bail!("The API server answered with status {status}"),
+    }
+}
+
+#[derive(Deserialize)]
+struct Connect {
+    grant: String,
+}
+
+#[derive(Deserialize)]
+struct Start {
+    mode: Mode,
+    nonce: String,
+    /// The team the device can be shared with.
+    team: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    Pair,
+    /// The device belongs to somebody already, only its key is new.
+    Renew,
+}
+
+#[derive(Deserialize)]
+struct Complete {
+    pairing: String,
+}
+
+async fn start(device: &Device) -> ResultType<Start> {
+    let body = json!({ "id": device.id, "signed_id_pk": device.signed_id_pk() });
+    call(PATH_START, body, PAIR_TIMEOUT).await
+}
+
+pub enum Access {
+    /// The grant goes out with the next login.
+    Granted,
+    /// The API server knows the device with another key. The user has to decide.
+    KeyChanged,
+    Denied,
+}
+
+pub async fn request_access(
+    login: &RwLock<LoginConfigHandler>,
+    hash: &Hash,
+    trust: &Session,
+) -> Access {
+    let (device, accept_new_key) = {
+        let mut login = login.write().unwrap();
+        login.pairing.grant.clear();
+        if hash.grant_nonce.is_empty() || !super::enabled() || !user_api::is_signed_in() {
+            return Access::Denied;
+        }
+        if login
+            .pairing
+            .failed
+            .map_or(false, |at| at.elapsed() < PAUSE)
+        {
+            return Access::Denied;
+        }
+        let Some(device) = Device::verified(&login, trust) else {
+            return Access::Denied;
+        };
+        let accept_new_key = login.pairing.accepted_key.as_ref() == Some(&device.pk);
+        (device, accept_new_key)
+    };
+    let body = json!({
+        "id": device.id,
+        "signed_id_pk": device.signed_id_pk(),
+        "nonce": crate::encode64(&hash.grant_nonce),
+        "accept_new_key": accept_new_key,
+    });
+    let answer = call::<Connect>(PATH_CONNECT, body, CONNECT_TIMEOUT).await;
+    let failed = matches!(&answer, Err(error) if !error.is::<Refusal>());
+    login.write().unwrap().pairing.failed = failed.then(Instant::now);
+    match answer {
+        Ok(answer) => {
+            login.write().unwrap().pairing.grant = answer.grant;
+            Access::Granted
+        }
+        Err(error) if is_refused_with(&error, "key_changed") => Access::KeyChanged,
+        Err(error) => {
+            log::info!("No grant for {}: {error}", device.id);
+            Access::Denied
+        }
+    }
+}
+
+/// Asks the user, after the login, whether to pair the device, if it belongs to nobody or its key
+/// has changed.
+pub fn offer(interface: &impl Interface, trust: &Session) {
+    // The other user interface does not know these questions.
+    if !cfg!(feature = "flutter") || !super::enabled() {
+        return;
+    }
+    let login = interface.get_lch();
+    let (device, new_key, can_sign_in) = {
+        let mut login = login.write().unwrap();
+        let Some(device) = Device::verified(&login, trust) else {
+            return;
+        };
+        let new_key = login.pairing.accepted_key.as_ref() == Some(&device.pk);
+        let wanted = login.pairing.can_be_paired() && login.get_option(OPTION_DO_NOT_ASK) != "Y";
+        if login.pairing.asked || !(new_key || wanted) {
+            return;
+        }
+        login.pairing.asked = true;
+        let can_sign_in =
+            login.pairing.has_auth(Auth::PermanentPassword) && !config::is_disable_account();
+        (device, new_key, can_sign_in)
+    };
+    let interface = interface.clone();
+    let ask = move |msgtype: &str, team: &str| interface.msgbox(msgtype, "Pairing", team, "");
+    if !user_api::is_signed_in() {
+        if can_sign_in {
+            ask("pairing-sign-in", "");
+        }
+        return;
+    }
+    tokio::spawn(async move {
+        match start(&device).await {
+            Ok(Start { mode, team, .. }) if mode == Mode::Pair || new_key => {
+                let msgtype = match mode {
+                    Mode::Pair => "pairing-offer",
+                    Mode::Renew => "pairing-renew",
+                };
+                ask(msgtype, &team.unwrap_or_default());
+            }
+            // The device has lost its pairing and gets it back from the server.
+            Ok(_) => {}
+            Err(error) if can_sign_in && is_refused_with(&error, "unauthenticated") => {
+                ask("pairing-sign-in", "")
+            }
+            Err(error) => log::info!("{} cannot be paired: {error}", device.id),
+        }
+    });
+}
+
+/// What the user answers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Answer {
+    AcceptNewKey,
+    Pair { share_with_team: bool },
+    DoNotAskAgain,
+}
+
+impl Answer {
+    pub fn parse(answer: &str) -> Option<Self> {
+        match answer {
+            "accept-new-key" => Some(Self::AcceptNewKey),
+            "pair" => Some(Self::Pair {
+                share_with_team: false,
+            }),
+            "pair-and-share" => Some(Self::Pair {
+                share_with_team: true,
+            }),
+            "do-not-ask-again" => Some(Self::DoNotAskAgain),
+            _ => None,
+        }
+    }
+}
+
+pub fn do_not_ask_again(interface: &impl Interface) {
+    interface
+        .get_lch()
+        .write()
+        .unwrap()
+        .set_option(OPTION_DO_NOT_ASK.to_owned(), "Y".to_owned());
+}
+
+/// Pairs the device and tells the user how it went. What the device answers goes into the
+/// returned channel.
+pub fn pair(
+    interface: &impl Interface,
+    trust: &Session,
+    share_with_team: bool,
+) -> Option<oneshot::Sender<Pairing>> {
+    let failed = |interface: &_, error: &str| {
+        Interface::msgbox(interface, "custom-error-pairing", "Pairing", error, "")
+    };
+    let device = {
+        let login = interface.get_lch();
+        let mut login = login.write().unwrap();
+        // If this comes to nothing, the next connection asks again.
+        login.pairing.asked = false;
+        Device::verified(&login, trust)
+    };
+    let Some(device) = device else {
+        failed(interface, "The connection is not encrypted for this device");
+        return None;
+    };
+    let (sender, answer) = oneshot::channel();
+    let interface = interface.clone();
+    tokio::spawn(async move {
+        match run(interface.clone(), &device, share_with_team, answer).await {
+            Ok(()) => {
+                interface.get_lch().write().unwrap().pairing.accepted_key = None;
+                interface.msgbox("custom-nocancel-success", "Pairing", "pairing_done_tip", "");
+            }
+            Err(error) => {
+                log::error!("Failed to pair {}: {error}", device.id);
+                failed(&interface, &error.to_string());
+            }
+        }
+    });
+    Some(sender)
+}
+
+async fn run(
+    interface: impl Interface,
+    device: &Device,
+    share_with_team: bool,
+    answer: oneshot::Receiver<Pairing>,
+) -> ResultType<()> {
+    use message_proto::pairing::Union;
+    let Start { nonce, .. } = start(device).await?;
+    send(&interface, Union::Start(crate::decode64(&nonce)?.into()));
+    let answer = timeout(DEVICE_TIMEOUT, answer)
+        .await
+        .map_err(|_| anyhow!("The remote device does not answer"))??;
+    let request = match answer.union {
+        Some(Union::Request(request)) => request,
+        Some(Union::Error(error)) => bail!("The remote device refused: {error}"),
+        _ => bail!("Unexpected answer from the remote device"),
+    };
+    let body = json!({ "nonce": nonce, "request": request, "share_with_team": share_with_team });
+    let Complete { pairing } = call(PATH_COMPLETE, body, PAIR_TIMEOUT).await?;
+    send(&interface, Union::Document(pairing));
+    Ok(())
+}
+
+fn send(interface: &impl Interface, union: message_proto::pairing::Union) {
+    let mut misc = Misc::new();
+    misc.set_pairing(Pairing {
+        union: Some(union),
+        ..Default::default()
+    });
+    let mut message = Message::new();
+    message.set_misc(misc);
+    interface.send(Data::Message(message));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_keeps_its_code() {
+        let error = parse_answer::<Connect>(
+            409,
+            r#"{"error":"key_changed","message":"The device has another key."}"#,
+        )
+        .err()
+        .unwrap();
+        assert!(is_refused_with(&error, "key_changed"));
+        assert!(!is_refused_with(&error, "no_access"));
+        assert_eq!(error.to_string(), "The device has another key.");
+    }
+
+    #[test]
+    fn anything_else_is_an_error_without_a_code() {
+        for (status, answer) in [(502, "<html>"), (404, "{}"), (200, "{}"), (200, "")] {
+            let error = parse_answer::<Connect>(status, answer).err().unwrap();
+            assert!(error.downcast_ref::<Refusal>().is_none(), "{}", answer);
+        }
+    }
+
+    #[test]
+    fn answers_are_read() {
+        let start: Start = parse_answer(
+            200,
+            r#"{"mode":"renew","nonce":"bm9uY2U=","expires_in":300,"team":null}"#,
+        )
+        .unwrap();
+        assert_eq!(start.mode, Mode::Renew);
+        assert!(start.team.is_none());
+        assert_eq!(
+            Answer::parse("pair-and-share"),
+            Some(Answer::Pair {
+                share_with_team: true
+            })
+        );
+        assert_eq!(Answer::parse("yes"), None);
+    }
+
+    #[test]
+    fn only_a_way_in_that_lasts_leads_to_an_offer() {
+        let peer = |auth: &str, paired| {
+            let mut peer = Peer::default();
+            peer.login_answered(&LoginResponse {
+                session_auth: auth.to_owned(),
+                paired,
+                ..Default::default()
+            });
+            peer.can_be_paired()
+        };
+        assert!(peer("permanent_password", false));
+        assert!(peer("grant", false));
+        assert!(!peer("permanent_password", true));
+        assert!(!peer("one_time_password", false));
+        assert!(!peer("approval", false));
+        assert!(!peer("", false));
+    }
+}

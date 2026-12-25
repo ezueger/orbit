@@ -649,6 +649,7 @@ pub fn check_zombie() {
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tokio::main]
 pub async fn start_server(_is_server: bool) {
+    crate::pairing::host::start();
     allow_err!(crate::trusted_devices::initialize());
     crate::RendezvousMediator::start_all().await;
 }
@@ -685,6 +686,7 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             }
         }
         crate::common::set_server_running(true);
+        crate::pairing::host::start();
         if !cfg!(windows) || crate::is_server() {
             std::thread::spawn(move || {
                 if let Err(err) = crate::ipc::start("") {

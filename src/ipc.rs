@@ -369,6 +369,7 @@ pub enum Data {
         block_input: bool,
         privacy_mode: bool,
         from_switch: bool,
+        granted: Option<base::pairing::Via>,
     },
     ChatMessage {
         text: String,
@@ -1004,6 +1005,8 @@ async fn handle(data: Data, stream: &mut Connection) {
                     } else {
                         "N".to_owned()
                     });
+                } else if name == "pairing" {
+                    value = crate::pairing::host::status();
                 } else if name == "salt" {
                     value = Some(Config::get_salt());
                 } else if name == "rendezvous_server" {
@@ -1073,6 +1076,11 @@ async fn handle(data: Data, stream: &mut Connection) {
                     // reading back any secret.
                     let ack = if updated { "Y" } else { "N" }.to_owned();
                     allow_err!(stream.send(&Data::Config((name.clone(), Some(ack)))).await);
+                } else if name == "pairing" {
+                    // The only change from outside: nobody owns this device any more.
+                    crate::pairing::host::release();
+                    let status = crate::pairing::host::status();
+                    allow_err!(stream.send(&Data::Config((name.clone(), status))).await);
                 } else if name == "salt" {
                     let affected =
                         Config::get_local_permanent_password_storage_and_salt().1 != value;
@@ -1867,6 +1875,17 @@ async fn set_data_async(data: &Data) -> ResultType<()> {
 #[tokio::main(flavor = "current_thread")]
 pub async fn set_config(name: &str, value: String) -> ResultType<()> {
     set_config_async(name, value).await
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn release_pairing() -> ResultType<()> {
+    const TIMEOUT_MS: u64 = 1_000;
+    let mut c = connect(TIMEOUT_MS, "").await?;
+    let request = Data::Config(("pairing".to_owned(), Some("released".to_owned())));
+    c.send(&request).await?;
+    // Whoever asks for the status next gets the new one.
+    c.next_timeout(TIMEOUT_MS).await?;
+    Ok(())
 }
 
 pub fn update_temporary_password() -> ResultType<()> {

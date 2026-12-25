@@ -763,6 +763,9 @@ fn import_config(path: &str) {
             log::info!("config2 written");
         }
     }
+    if let Err(error) = crate::pairing::host::import(path) {
+        log::error!("Failed to import the pairing of this device: {error}");
+    }
 }
 
 /// invoke a new connection

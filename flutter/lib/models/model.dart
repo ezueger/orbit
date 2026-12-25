@@ -41,6 +41,7 @@ import 'package:vector_math/vector_math.dart' show Vector2;
 import '../common.dart';
 import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
+import '../common/widgets/pairing.dart';
 import 'input_model.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
@@ -963,6 +964,21 @@ class FfiModel with ChangeNotifier {
       showElevationError(sessionId, type, title, text, dialogManager);
     } else if (type == 'relay-hint' || type == 'relay-hint2') {
       showRelayHintDialog(sessionId, type, title, text, dialogManager, peerId);
+    } else if (type is String && type.startsWith('pairing-')) {
+      show() => showPairingDialog(sessionId, type, text, dialogManager);
+      if (type == 'pairing-key-changed' || waitForFirstImage.isFalse) {
+        show();
+      } else {
+        // The first image dismisses all dialogs, so this one has to come after it. By then the
+        // session can be closed, or on mobile be one with another peer.
+        once(
+            waitForFirstImage,
+            (_) => Future(() {
+                  final ffi = parent.target;
+                  if (ffi?.closed == false && ffi?.id == peerId) show();
+                }),
+            condition: () => waitForFirstImage.isFalse);
+      }
     } else if (text == kMsgboxTextWaitingForImage) {
       showConnectedWaitingForImage(dialogManager, sessionId, type, title, text);
     } else if (title == 'Privacy mode') {

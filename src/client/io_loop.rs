@@ -52,7 +52,7 @@ use hbb_common::{
     timeout,
     tokio::{
         self,
-        sync::mpsc,
+        sync::{mpsc, oneshot},
         time::{self, Duration, Instant},
     },
     Stream,
@@ -104,6 +104,8 @@ pub struct Remote<T: InvokeUiSession> {
     sent_close_reason: bool,
     cursor_dedupe: CursorDedupe,
     trusted_device: crate::trusted_devices::client::Session,
+    // Waits for what the peer answers to a pairing.
+    pairing: Option<oneshot::Sender<Pairing>>,
 }
 
 #[derive(Default)]
@@ -158,6 +160,7 @@ impl<T: InvokeUiSession> Remote<T> {
             sent_close_reason: false,
             cursor_dedupe: Default::default(),
             trusted_device: Default::default(),
+            pairing: None,
         }
     }
 
@@ -792,6 +795,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     )
                     .await;
             }
+            Data::Pairing(answer) => return self.handle_pairing_answer(answer, peer).await,
             #[cfg(all(target_os = "windows", not(feature = "flutter")))]
             Data::ToggleClipboardFile => {
                 self.check_clipboard_file_context();
@@ -1713,8 +1717,38 @@ impl<T: InvokeUiSession> Remote<T> {
         return false;
     }
 
+    async fn handle_pairing_answer(
+        &mut self,
+        answer: crate::pairing::client::Answer,
+        peer: &mut Stream,
+    ) -> bool {
+        use crate::pairing::client::{do_not_ask_again, pair, Answer};
+        match answer {
+            Answer::AcceptNewKey => {
+                let hash = {
+                    let mut lc = self.handler.lc.write().unwrap();
+                    lc.pairing.accept_new_key(&self.trusted_device);
+                    lc.hash.clone()
+                };
+                let password = self.handler.password.clone();
+                return self
+                    .handler
+                    .handle_hash(&password, hash, &mut self.trusted_device, peer)
+                    .await;
+            }
+            Answer::Pair { share_with_team } => {
+                self.pairing = pair(&self.handler, &self.trusted_device, share_with_team);
+            }
+            Answer::DoNotAskAgain => do_not_ask_again(&self.handler),
+        }
+        true
+    }
+
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
+            if let Some(message::Union::LoginResponse(lr)) = msg_in.union.as_ref() {
+                self.handler.lc.write().unwrap().pairing.login_answered(lr);
+            }
             match msg_in.union {
                 Some(message::Union::VideoFrame(vf)) => {
                     if !self.first_frame {
@@ -1724,6 +1758,9 @@ impl<T: InvokeUiSession> Remote<T> {
                         self.handler.adapt_size();
                         self.send_toggle_virtual_display_msg(peer).await;
                         self.send_toggle_privacy_mode_msg(peer).await;
+                        if self.handler.is_default() {
+                            crate::pairing::client::offer(&self.handler, &self.trusted_device);
+                        }
                     }
                     self.video_format = CodecFormat::from(&vf);
 
@@ -2292,6 +2329,11 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                     Some(misc::Union::ChatMessage(c)) => {
                         self.handler.new_message(c.text);
+                    }
+                    Some(misc::Union::Pairing(answer)) => {
+                        if let Some(waiting) = self.pairing.take() {
+                            waiting.send(answer).ok();
+                        }
                     }
                     Some(misc::Union::PermissionInfo(p)) => {
                         log::info!("Change permission {:?} -> {}", p.permission, p.enabled);

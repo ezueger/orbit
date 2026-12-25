@@ -86,6 +86,8 @@ message LoginRequest {
   string avatar = 17;
   bytes trusted_device_v2_token = 18;
   bool trusted_device_v2_supported = 19;
+  // Signed by the API server, stands for the password. See docs/pairing.md.
+  string connection_grant = 1001;
 }
 
 message Terminal {
@@ -152,6 +154,9 @@ message LoginResponse {
   bool enable_trusted_devices = 3;
   bool trusted_device_v2_supported = 4;
   bytes trusted_device_v2_token = 5;
+  // How this session began, only from a device that can be paired: see `auth` in docs/pairing.md.
+  string session_auth = 1001;
+  bool paired = 1002;
 }
 
 message TouchScaleUpdate {
@@ -333,6 +338,8 @@ message CursorPosition {
 message Hash {
   string salt = 1;
   string challenge = 2;
+  // What a `connection_grant` for this connection has to name.
+  bytes grant_nonce = 1001;
 }
 
 enum ClipboardFormat {
@@ -829,6 +836,19 @@ message MessageQuery {
   int32 switch_display = 1;
 }
 
+// Makes the device belong to an account of the API server. See docs/pairing.md.
+message Pairing {
+  oneof union {
+    // To the device: the number the API server starts a pairing with.
+    bytes start = 1;
+    // From the device: its signed request, or why there is none.
+    string request = 2;
+    string error = 3;
+    // To the device: what the API server signed in return.
+    string document = 4;
+  }
+}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -872,6 +892,7 @@ message Misc {
     // is rebuilt, and held again, the next time it is shown, before any connection names it
     // by id again, so the shape just selected is always there to give.
     uint64 request_cursor_data = 39;
+    Pairing pairing = 1001;
   }
 }
 

@@ -2804,6 +2804,8 @@ pub fn main_get_common(key: String) -> String {
         return ui_interface::is_local_permanent_password_set().to_string();
     } else if key == "has-update-channel" {
         return crate::common::has_update_channel().to_string();
+    } else if key == "pairing" {
+        return ui_interface::get_pairing().unwrap_or_default();
     } else {
         if key.starts_with("download-data-") {
             let id = key.replace("download-data-", "");
@@ -2872,6 +2874,10 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    if _key == "release-pairing" {
+        ui_interface::release_pairing();
+        return;
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {
@@ -3034,6 +3040,10 @@ pub fn session_set_common(session_id: SessionID, key: String, value: String) {
         if key == "continue-insecure-connection"
         {
             s.continue_insecure_connection(value == "Y");
+            return;
+        }
+        if key == "pairing" {
+            s.answer_pairing(&value);
             return;
         }
     }

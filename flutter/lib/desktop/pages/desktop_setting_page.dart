@@ -1048,6 +1048,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               child: Column(children: [
                 permissions(context),
                 password(context),
+                pairing(),
                 _Card(title: '2FA', children: [tfa()]),
                 if (!isChangeIdDisabled())
                   _Card(title: 'ID', children: [changeId()]),
@@ -1056,6 +1057,38 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             ),
           ],
         )).marginOnly(bottom: _kListViewBottomMargin);
+  }
+
+  Widget pairing() {
+    return futureBuilder(
+        future: bind.mainGetCommon(key: 'pairing'),
+        hasData: (data) {
+          // Empty if this client cannot be paired.
+          if (data.isEmpty) return const Offstage();
+          final status = jsonDecode(data);
+          final owner = status['owner'];
+          return _Card(title: 'Pairing', children: [
+            Row(children: [
+              Expanded(
+                  child: Text(owner != null
+                      ? '${translate('Paired with')} $owner'
+                      : translate(status['refuses_grants']
+                          ? 'pairing_ended_tip'
+                          : 'pairing_none_tip')))
+            ]).marginOnly(left: _kContentHMargin),
+            if (status['can_release'])
+              _Button(
+                  'End pairing',
+                  () => CommonConfirmDialog(
+                          gFFI.dialogManager, translate('pairing_end_tip'),
+                          () async {
+                        await bind.mainSetCommon(
+                            key: 'release-pairing', value: '');
+                        if (mounted) setState(() {});
+                      }),
+                  enabled: !locked),
+          ]);
+        });
   }
 
   Widget tfa() {

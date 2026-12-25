@@ -296,5 +296,14 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland-drm-tip", "For unattended access on Wayland, try DRM screen capture, or use X11 if it does not work."),
         ("login-wayland-drm-tip", "To access the Wayland login screen, try DRM screen capture or switch it to X11."),
         ("unicode-input-tip", "Capture Unicode text sent by tools such as KeePassXC Auto-Type. Requires input source 1."),
+        ("pairing_offer_tip", "This device does not belong to anybody yet. Pair it with your account? From then on you get in without a password, and the preset password of the device is turned off for good."),
+        ("pairing_renew_tip", "This device has a new key. Pair it again? Its owner stays the same."),
+        ("pairing_key_changed_tip", "This device does not have the key it was paired with. Either it was set up again, or it is another device. Continue only if you know the reason."),
+        ("pairing_sign_in_tip", "This device does not belong to anybody yet. To pair it with your account, sign in in the main window and connect again."),
+        ("pairing_done_tip", "The device is paired."),
+        ("pairing_access_over_tip", "Your access to this device has ended."),
+        ("pairing_none_tip", "This device does not belong to anybody."),
+        ("pairing_ended_tip", "The pairing was ended here. Until the device is paired again, nobody gets in without a password."),
+        ("pairing_end_tip", "End the pairing? The owner, the owner's team and support no longer get in without a password. The preset password stays off: to pair the device again, set a permanent password here first."),
     ].iter().cloned().collect();
 }

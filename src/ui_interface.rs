@@ -238,7 +238,6 @@ pub fn get_local_option(key: String) -> String {
 }
 
 #[inline]
-#[cfg(feature = "flutter")]
 pub fn get_hard_option(key: String) -> String {
     config::HARD_SETTINGS
         .read()
@@ -677,6 +676,26 @@ pub fn is_permanent_password_set() -> bool {
         }
         daemon_is_set
     }
+}
+
+/// Whom this device belongs to, as JSON, if this client can be paired at all.
+pub fn get_pairing() -> Option<String> {
+    #[cfg(target_os = "ios")]
+    return None;
+    #[cfg(target_os = "android")]
+    return crate::pairing::host::status();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    ipc::get_config("pairing").unwrap_or_else(|error| {
+        log::error!("Failed to ask for the pairing of this device: {error}");
+        None
+    })
+}
+
+pub fn release_pairing() {
+    #[cfg(target_os = "android")]
+    crate::pairing::host::release();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    allow_err!(ipc::release_pairing());
 }
 
 #[inline]

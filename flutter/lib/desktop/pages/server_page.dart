@@ -500,6 +500,17 @@ class _CmHeaderState extends State<_CmHeader>
                     style: TextStyle(color: Colors.white, fontSize: 14),
                   ),
                 ),
+                if (client.granted.isNotEmpty)
+                  FittedBox(
+                    child: Text(
+                      translate(switch (client.granted) {
+                        'owner' => 'Owner of this device',
+                        'team' => "Owner's team",
+                        _ => 'Support',
+                      }),
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ),
                 if (client.type_() == ClientType.terminal)
                   FittedBox(
                     child: Text(

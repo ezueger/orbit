@@ -1,0 +1,148 @@
+# Pairing
+
+A device can belong to an account of the API server. Whoever the server lets in then opens the device
+without knowing its password, and the password a build came with is off.
+
+This is the contract between client and API server. The client only knows a server that signs whom a
+device belongs to and who may connect. Which accounts these are is the business of the server.
+
+The feature is off unless the build has the fixed setting `pairing-keys` (see
+`res/custom-client/generate_custom_client.py`) with the public keys of the server.
+
+| | |
+|---|---|
+| `libs/base/src/pairing` | documents, grants and the state of a device, without I/O |
+| `src/pairing/host.rs` | the side that is controlled |
+| `src/pairing/client.rs` | the side that controls |
+
+## Documents
+
+One line of text, at most 4096 characters:
+
+```
+<type>.<kid>.<payload>.<signature>
+```
+
+- `type` names format and version: `pairing1`, `grant1`, `guest1` from the server, `pairreq1`, `release1`
+  from a device. A receiver takes only the type it expects at that place.
+- `kid` names the key: one of `pairing-keys`, or `dev` for the key of the device.
+- `payload` is a JSON object, base64url without padding. Unknown members are ignored.
+- `signature` is Ed25519 over everything before the last dot, base64url without padding. It is checked
+  before the payload is decoded.
+
+Keys, nonces and other binary members are standard base64.
+
+`signed_id_pk` is what the rendezvous server returns for a device: its id and public key (`IdPk`), signed
+with the key of the rendezvous server. The API server believes nobody else about the key of a device.
+
+**Only in an encrypted session with a verified key.** A client that cannot verify the other side may go
+on unencrypted. Whoever sits in between could have a grant issued for a session of their own. Therefore
+the side that controls asks for a grant or a pairing only if the session is encrypted for the very key in
+the `signed_id_pk` it sends, and a device takes part only in an encrypted session.
+
+## Connecting with a grant
+
+1. The device sends 32 random bytes with its password challenge (`Hash.grant_nonce`).
+2. The other side, if its user is signed in, calls `POST /api/orbit/connect` with
+   `{"id", "signed_id_pk", "nonce", "accept_new_key"}` and gets `{"grant": "grant1.…"}`.
+3. The grant goes out in `LoginRequest.connection_grant`. If the client knows a password too, it sends
+   both, and the device tries the grant first.
+
+`409 key_changed` means that the server knows the device with another key. The user decides, as with
+ssh. The call is repeated with `accept_new_key: true`, and once the remote desktop shows, the client offers
+to pair the device again. Tunnels and builds without the Flutter interface cannot ask and go on with
+passwords, as the client does on any other error. If the server does not answer at all, the session goes
+without grants for a minute.
+
+`grant1`:
+
+| Member | |
+|---|---|
+| `id`, `pk`, `nonce` | the device, its public key, its random number. The device takes only its own |
+| `name` | who connects, for display |
+| `via` | by which right: `owner`, `team` or `support`. The device shows it in its own words |
+| `ref` | id of the entry in the log of the server |
+| `rights` | names of `ControlPermissions` in lower case with underscores. An upper limit: what is missing is denied, the rest follows the settings of the device |
+
+The number ends with its first use, with the connection and after two minutes. No clock is needed.
+
+A grant stands for the password and nothing else. Two-factor code, address whitelist and confirmation by
+click stay in force. A trusted device does not replace the two-factor code here.
+
+A session that began with a grant or a guest password cannot switch sides: the session that comes back
+begins without a login and would know neither the limits nor the end of the access.
+
+## Pairing
+
+The device tells in `LoginResponse` how the session began (`session_auth`) and whether it is paired. The
+client offers a pairing in a remote desktop session that began with a permanent password or a grant.
+
+1. `POST /api/orbit/pair/start` with `{"id", "signed_id_pk"}` returns `{"mode", "nonce", "team"}`. `mode`
+   is `pair`, or `renew` if the device belongs to somebody already and only its key is new. `team` is the
+   team the device can be shared with, or `null`.
+2. The client sends the nonce to the device (`Misc.pairing.start`), which answers with `pairreq1`:
+   `id`, `uuid`, `nonce`, `auth` and `seq`, the highest running number it has seen. `auth` is
+   `permanent_password`, `grant`, `one_time_password` or `approval`. What each is good for is up to the
+   server; whoever was let in once should not leave as the owner.
+3. `POST /api/orbit/pair/complete` with `{"nonce", "request", "share_with_team"}` returns
+   `{"pairing": "pairing1.…"}`, which the client passes on (`Misc.pairing.document`).
+
+`pairing1`:
+
+| Member | |
+|---|---|
+| `id`, `pk` | the device and its public key |
+| `seq` | running number, higher with every change |
+| `state` | `paired`, `released` or `released_at_device`, which confirms a release on the device |
+| `owner` | `{"ref", "name"}`, `null` when released |
+| `req` | the nonce of the last pairing request, or `null` |
+
+The device takes the document from the session or from a heartbeat, whichever comes first:
+
+1. Signature, type and `id` have to fit and `seq` has to be higher than the stored one.
+2. From the first valid document on the preset password is off for good. A password set on the device and
+   the one-time password stay valid.
+3. If `pk` is not its key, it stores `seq` and nothing else: it lost its configuration and has to be
+   paired again.
+4. After a release on the device only a document counts whose `req` answers a request signed since then.
+5. Sessions that began with a grant of the owner or the team end when the owner changes or the device is
+   released. After a release on the device all sessions with a grant end.
+
+The state is in `<app name>_pairing.json` next to the configuration. If the file cannot be read, the preset
+password stays off and the server sends the rest again. On Linux and macOS each profile has its own file.
+Installing a copy that ran without installation takes its file along.
+
+## Release
+
+The server can release a device; the device learns it with the next heartbeat. On the device somebody who
+can unlock the security settings ends the pairing: the device refuses every grant at once and sends
+`release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
+that state.
+
+## Heartbeat
+
+`POST /api/heartbeat` carries
+
+```json
+{ "pairing": { "seq": 7, "guest_seq": 2, "own_password": true, "release": "release1.…" } }
+```
+
+`own_password` tells whether a password was set on the device. If the server has a higher number, it
+answers with `{"pairing": "pairing1.…"}`, and for guests with `{"guest": "guest1.…"}`.
+
+`guest1` is a password for a limited time that the owner hands to anybody, also to users of another
+client:
+
+| Member | |
+|---|---|
+| `id`, `pk`, `seq` | the device, its key, a running number of its own |
+| `box` | libsodium sealed box to the key of the device converted to X25519. In it `{"password"}` |
+| `ttl` | seconds from receipt, `0` withdraws |
+| `rights` | as in a grant |
+
+The device keeps one such password, in memory only. It counts as `one_time_password`.
+
+## Errors
+
+`{"error": "<code>", "message": "<text>"}`. The client acts on `key_changed` and `unauthenticated` and shows
+the text of the others where the user asked for something.

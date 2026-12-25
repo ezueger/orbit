@@ -340,6 +340,7 @@ enum ConnAuditPrimaryAuth {
     TemporaryPassword = 2,
     PermanentPassword = 3,
     SwitchSides = 4,
+    Grant = 1001,
 }
 
 impl ConnAuditPrimaryAuth {
@@ -417,6 +418,9 @@ pub struct Connection<'a> {
         hbb_common::tokio::sync::oneshot::Receiver<ResultType<Option<u32>>>,
     )>,
     control_permissions: Option<ControlPermissions>,
+    limited_permissions_id: Option<self::raii::ControlPermissionsID>,
+    grant_challenge: Option<crate::pairing::host::Challenge>,
+    grant: Option<crate::pairing::host::Access>,
     last_test_delay: Option<Instant>,
     network_delay: u32,
     lock_after_session_end: bool,
@@ -597,9 +601,14 @@ impl Connection<'_> {
         let _raii_control_permissions_id =
             raii::ControlPermissionsID::new(id, &control_permissions);
         let salt = Config::get_effective_permanent_password_salt();
+        let grant_challenge = crate::pairing::host::Challenge::new(stream.is_secured());
         let hash = Hash {
             salt,
             challenge: Config::get_auto_password(6),
+            grant_nonce: grant_challenge
+                .as_ref()
+                .map(|challenge| challenge.nonce().to_vec().into())
+                .unwrap_or_default(),
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -657,6 +666,9 @@ impl Connection<'_> {
             #[cfg(windows)]
             privacy_preparation: None,
             control_permissions,
+            limited_permissions_id: None,
+            grant_challenge,
+            grant: None,
             last_test_delay: None,
             network_delay: 0,
             lock_after_session_end: false,
@@ -1142,7 +1154,12 @@ impl Connection<'_> {
                 Ok(conns) = hbbs_rx.recv() => {
                     if conns.contains(&id) {
                         manual_disconnect = true;
-                        conn.send_close_reason_no_retry("Closed manually by web console").await;
+                        let access_over = conn.grant.as_ref().map_or(false, |grant| grant.is_over());
+                        conn.send_close_reason_no_retry(if access_over {
+                            "pairing_access_over_tip"
+                        } else {
+                            "Closed manually by web console"
+                        }).await;
                         conn.on_close("web console", true).await;
                         break;
                     }
@@ -1437,6 +1454,10 @@ impl Connection<'_> {
             log::info!("Running port forwarding loop");
             self.stream.set_raw();
             let mut hbbs_rx = crate::hbbs_http::sync::signal_receiver();
+            // A signal from before is lost.
+            if self.grant.as_ref().map_or(false, |grant| grant.is_over()) {
+                bail!("The access granted by the API server is over");
+            }
             loop {
                 tokio::select! {
                     Some(data) = rx_from_cm.recv() => {
@@ -2316,6 +2337,10 @@ impl Connection<'_> {
         if !self.enroll_trusted_device(&mut res).await {
             return false;
         }
+        if self.can_be_paired() {
+            res.session_auth = self.pairing_auth().as_str().to_owned();
+            res.paired = crate::pairing::host::is_paired();
+        }
         let mut msg_out = Message::new();
         msg_out.set_login_response(res);
         self.send(msg_out).await;
@@ -2519,6 +2544,7 @@ impl Connection<'_> {
             block_input: self.block_input,
             privacy_mode: self.privacy_mode,
             from_switch: self.from_switch,
+            granted: self.grant.as_ref().map(|access| access.grant.via),
         });
     }
 
@@ -2808,6 +2834,189 @@ impl Connection<'_> {
         false
     }
 
+    /// The password the API server gave out for guests, for a limited time and maybe not for
+    /// everything. It counts as a one-time password.
+    async fn validate_guest_password(&mut self) -> bool {
+        let Some(rights) =
+            crate::pairing::host::guest_rights(|password| self.validate_password_plain(password))
+        else {
+            return false;
+        };
+        self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::TemporaryPassword);
+        self.limit_permissions(rights).await;
+        true
+    }
+
+    /// Takes a grant, if there is one, instead of the password.
+    async fn accept_grant(&mut self, lr: &mut LoginRequest) {
+        let grant = std::mem::take(&mut lr.connection_grant);
+        self.lr.connection_grant.clear();
+        if !grant.is_empty() {
+            let Some(challenge) = self.grant_challenge.take() else {
+                log::warn!("#{} Unexpected connection grant", self.inner.id());
+                return;
+            };
+            match challenge.redeem(&grant, self.inner.id()) {
+                Ok(access) => {
+                    log::info!(
+                        "#{} Connection grant {} accepted, via {:?}",
+                        self.inner.id(),
+                        access.grant.reference,
+                        access.grant.via
+                    );
+                    self.limit_permissions(access.grant.rights).await;
+                    self.grant = Some(access);
+                }
+                Err(error) => log::warn!(
+                    "#{} Connection grant refused: {error}",
+                    self.inner.id()
+                ),
+            }
+        }
+        // It stays valid for another login on this connection, so for a second try with the
+        // credentials of the system.
+        if let Some(access) = self.grant.as_ref() {
+            if !access.grant.name.is_empty() {
+                lr.my_name = access.grant.name.clone();
+                self.lr.my_name = access.grant.name.clone();
+            }
+        }
+    }
+
+    /// Takes away what the server did not allow. The rest follows the settings of this device.
+    async fn limit_permissions(&mut self, rights: base::pairing::Rights) {
+        let permissions = self
+            .control_permissions
+            .as_ref()
+            .map_or(0, |permissions| permissions.permissions);
+        self.control_permissions = Some(ControlPermissions {
+            permissions: rights.limit(permissions),
+            ..Default::default()
+        });
+        // Dropping the former one removes the entry of this connection.
+        self.limited_permissions_id = None;
+        self.limited_permissions_id = Some(raii::ControlPermissionsID::new(
+            self.inner.id(),
+            &self.control_permissions,
+        ));
+        let limits = &self.control_permissions;
+        let mut denied = Vec::new();
+        for (enabled, option, permission) in [
+            (
+                &mut self.keyboard,
+                keys::OPTION_ENABLE_KEYBOARD,
+                Permission::Keyboard,
+            ),
+            (
+                &mut self.clipboard,
+                keys::OPTION_ENABLE_CLIPBOARD,
+                Permission::Clipboard,
+            ),
+            (
+                &mut self.audio,
+                keys::OPTION_ENABLE_AUDIO,
+                Permission::Audio,
+            ),
+            (
+                &mut self.file,
+                keys::OPTION_ENABLE_FILE_TRANSFER,
+                Permission::File,
+            ),
+            (
+                &mut self.restart,
+                keys::OPTION_ENABLE_REMOTE_RESTART,
+                Permission::Restart,
+            ),
+            (
+                &mut self.recording,
+                keys::OPTION_ENABLE_RECORD_SESSION,
+                Permission::Recording,
+            ),
+            (
+                &mut self.block_input,
+                keys::OPTION_ENABLE_BLOCK_INPUT,
+                Permission::BlockInput,
+            ),
+            (
+                &mut self.privacy_mode,
+                keys::OPTION_ENABLE_PRIVACY_MODE,
+                Permission::PrivacyMode,
+            ),
+        ] {
+            if *enabled && !Self::permission(option, limits) {
+                *enabled = false;
+                denied.push(permission);
+            }
+        }
+        for permission in denied {
+            self.send_permission(permission, false).await;
+        }
+    }
+
+    /// Why the requested session is not allowed.
+    fn denied_session(&self) -> Option<&'static str> {
+        let denied = |option| !Self::permission(option, &self.control_permissions);
+        if self.file_transfer.is_some() && denied(keys::OPTION_ENABLE_FILE_TRANSFER) {
+            Some("No permission of file transfer")
+        } else if self.view_camera && denied(keys::OPTION_ENABLE_CAMERA) {
+            Some("No permission of viewing camera")
+        } else if self.terminal && denied(keys::OPTION_ENABLE_TERMINAL) {
+            Some("No permission of terminal")
+        } else if matches!(self.lr.union, Some(login_request::Union::PortForward(_)))
+            && denied(keys::OPTION_ENABLE_TUNNEL)
+        {
+            Some("No permission of IP tunneling")
+        } else {
+            None
+        }
+    }
+
+    fn can_be_paired(&self) -> bool {
+        self.stream.is_secured() && crate::pairing::enabled()
+    }
+
+    fn pairing_auth(&self) -> base::pairing::Auth {
+        use base::pairing::Auth;
+        if self.grant.is_some() {
+            return Auth::Grant;
+        }
+        match self.conn_audit_primary_auth {
+            ConnAuditPrimaryAuth::PermanentPassword => Auth::PermanentPassword,
+            ConnAuditPrimaryAuth::TemporaryPassword => Auth::OneTimePassword,
+            _ => Auth::Approval,
+        }
+    }
+
+    async fn handle_pairing(&mut self, message: Pairing) {
+        if !self.can_be_paired() {
+            log::warn!("#{} Pairing is not possible here", self.inner.id());
+            return;
+        }
+        match message.union {
+            Some(pairing::Union::Start(nonce)) => {
+                let mut answer = Pairing::new();
+                match crate::pairing::host::sign_request(&nonce, self.pairing_auth()) {
+                    Ok(request) => answer.set_request(request),
+                    Err(error) => {
+                        log::error!("Failed to answer a pairing request: {error}");
+                        answer.set_error(error.to_string());
+                    }
+                }
+                let mut misc = Misc::new();
+                misc.set_pairing(answer);
+                let mut msg_out = Message::new();
+                msg_out.set_misc(misc);
+                self.send(msg_out).await;
+            }
+            Some(pairing::Union::Document(document)) => {
+                if let Err(error) = crate::pairing::host::apply(&document) {
+                    log::warn!("#{} Pairing refused: {error}", self.inner.id());
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn is_recent_session(&mut self, tfa: bool) -> bool {
         SESSIONS
             .lock()
@@ -2820,7 +3029,8 @@ impl Connection<'_> {
             .map(|s| s.to_owned());
         // last_recv_time is a mutex variable shared with connection, can be updated lively.
         if let Some(session) = session {
-            if !self.lr.password.is_empty()
+            // A grant stands for the password here too.
+            if (!self.lr.password.is_empty() || self.grant.is_some())
                 && (tfa && session.tfa
                     || !tfa && self.validate_password_plain(&session.random_password))
             {
@@ -3049,7 +3259,7 @@ impl Connection<'_> {
             }
         }
         // After handling CloseReason messages, proceed to process other message types
-        if let Some(message::Union::LoginRequest(lr)) = msg.union {
+        if let Some(message::Union::LoginRequest(mut lr)) = msg.union {
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3066,6 +3276,9 @@ impl Connection<'_> {
             if !self.check_id_whitelist().await {
                 return false;
             }
+            // Before the permissions are looked at: it may limit them.
+            let grant_presented = !lr.connection_grant.is_empty();
+            self.accept_grant(&mut lr).await;
             match lr.union {
                 Some(login_request::Union::FileTransfer(ft)) => {
                     if !Self::permission(
@@ -3186,7 +3399,10 @@ impl Connection<'_> {
                     && is_logon();
 
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
-                || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
+                || password::approve_mode() == ApproveMode::Both
+                    && !password::has_valid_password()
+                    && self.grant.is_none()
+                    && !crate::pairing::host::has_guest_access()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
@@ -3203,12 +3419,23 @@ impl Connection<'_> {
                         .await;
                 }
                 return true;
+            } else if self.grant.is_some() {
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Grant);
+                if !self.send_logon_response_and_keep_alive().await {
+                    return false;
+                }
+                self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
             } else if self.is_recent_session(false) {
                 if !self.send_logon_response_and_keep_alive().await {
                     return false;
                 }
                 self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
             } else if lr.password.is_empty() {
+                if grant_presented {
+                    // The peer expected to get in without a password and has not asked for one.
+                    self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_EMPTY)
+                        .await;
+                }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
                     if let Some(keep_alive) = self.prepare_terminal_login_for_authorization().await
@@ -3222,7 +3449,9 @@ impl Connection<'_> {
                 if !res {
                     return true;
                 }
-                if !self.validate_password(allow_logon_screen_password) {
+                if !self.validate_password(allow_logon_screen_password)
+                    && !self.validate_guest_password().await
+                {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
                     self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
@@ -3230,6 +3459,12 @@ impl Connection<'_> {
                     self.try_start_cm(lr.my_id, lr.my_name, false);
                 } else {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+                    // The password for guests may have taken away what was allowed above.
+                    if let Some(error) = self.denied_session() {
+                        self.send_login_error(error).await;
+                        sleep(1.).await;
+                        return false;
+                    }
                     if !self.begin_trusted_device().await {
                         return false;
                     }
@@ -4150,6 +4385,22 @@ impl Connection<'_> {
                     }
                     #[cfg(feature = "flutter")]
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    Some(misc::Union::SwitchSidesRequest(_))
+                        if self.limited_permissions_id.is_some() =>
+                    {
+                        // The session that comes back begins without a login, so it would no longer
+                        // know what the API server allowed, nor end when that is over.
+                        let mut msg_out = Message::new();
+                        msg_out.set_message_box(MessageBox {
+                            msgtype: "custom-nook-nocancel-hasclose".to_owned(),
+                            title: "Switch Sides".to_owned(),
+                            text: "Switching sides needs the password of the device".to_owned(),
+                            ..Default::default()
+                        });
+                        self.send(msg_out).await;
+                    }
+                    #[cfg(feature = "flutter")]
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(misc::Union::SwitchSidesRequest(s)) => {
                         if let Ok(uuid) = uuid::Uuid::from_slice(&s.uuid.to_vec()[..]) {
                             if crate::server::insert_pending_switch_sides_uuid(
@@ -4225,6 +4476,9 @@ impl Connection<'_> {
                         ) {
                             self.send(msg_out).await;
                         }
+                    }
+                    Some(misc::Union::Pairing(pairing)) => {
+                        self.handle_pairing(pairing).await;
                     }
                     // Only to a connection the cursor service would send the shape to.
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -6467,6 +6721,7 @@ impl Connection<'_> {
             Some(misc::Union::MessageQuery(_)) => "misc.message_query",
             Some(misc::Union::FollowCurrentDisplay(_)) => "misc.follow_current_display",
             Some(misc::Union::SwitchSidesRequest(_)) => "misc.switch_sides_request",
+            Some(misc::Union::Pairing(_)) => "misc.pairing",
             Some(_) => "misc.other",
             None => "misc.empty",
         }
@@ -7375,10 +7630,10 @@ mod raii {
     impl ControlPermissionsID {
         pub fn new(id: i32, control_permissions: &Option<ControlPermissions>) -> Self {
             if let Some(s) = control_permissions {
-                CONTROL_PERMISSIONS_ARRAY
-                    .lock()
-                    .unwrap()
-                    .push((id, s.clone()));
+                let mut lock = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
+                // A grant replaces the ones the connection came with.
+                lock.retain(|(conn_id, _)| *conn_id != id);
+                lock.push((id, s.clone()));
             }
             Self {
                 id,

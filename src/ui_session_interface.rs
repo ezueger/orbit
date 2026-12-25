@@ -1438,6 +1438,13 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(data);
     }
 
+    pub fn answer_pairing(&self, answer: &str) {
+        match crate::pairing::client::Answer::parse(answer) {
+            Some(answer) => self.send(Data::Pairing(answer)),
+            None => log::error!("Unknown answer about a pairing: {answer}"),
+        }
+    }
+
     fn try_auto_start_job_str(is_reconnected: bool, job_str: &str) -> Option<String> {
         if is_reconnected {
             let job_str = job_str.trim();
@@ -1977,7 +1984,12 @@ pub async fn io_loop<T: InvokeUiSession>(handler: Session<T>, round: u32) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let (sender, mut receiver) = mpsc::unbounded_channel::<Data>();
     *handler.sender.write().unwrap() = Some(sender.clone());
-    let token = LocalConfig::get_option("access_token");
+    // Where the API server grants the access itself, the token is not for the rendezvous server.
+    let token = if crate::pairing::enabled() {
+        String::new()
+    } else {
+        LocalConfig::get_option("access_token")
+    };
     let key = crate::get_key(false).await;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if handler.is_port_forward() {

@@ -132,6 +132,17 @@ class GenerateCustomClientTest(unittest.TestCase):
             },
         )
 
+    def test_sign_takes_manufacturer_and_pairing_keys(self):
+        _, other_public_key = new_key()
+        config = {
+            "manufacturer": "Exämple Ltd.",
+            "pairing-keys": f"2026-1:{self.public_key} 2026-2:{other_public_key}",
+        }
+        result = self.sign(config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        signed = base64.b64decode(self.output.read_text(encoding="ascii"))
+        self.assertEqual(json.loads(signed[64:]), config)
+
     def test_sign_rejects_defaults_it_cannot_apply(self):
         for default in ("source-url", "=value", "override-settings=x",
                         "source-url=http://example.com", "app-name=Example App"):
@@ -185,6 +196,14 @@ class GenerateCustomClientTest(unittest.TestCase):
             {"source-url": "http://example.com"},
             {"privacy-url": "javascript:alert(1)"},
             {"website-url": "https://example.com/a b"},
+            {"manufacturer": ""},
+            {"manufacturer": 'Example "Ltd."'},
+            {"manufacturer": "100% Example"},
+            {"manufacturer": "Example & Sons"},
+            {"pairing-keys": " "},
+            {"pairing-keys": self.public_key},
+            {"pairing-keys": f"dev:{self.public_key}"},
+            {"pairing-keys": f"a:{self.public_key} b:c2hvcnQ="},
             {"conn-type": True},
             {"override-settings": "key=value"},
             {"override-settings": {"enable-audio": False}},

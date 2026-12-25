@@ -24,6 +24,11 @@ The client shows these fixed settings as links, each an https address:
   privacy-url         privacy statement
   website-url         website
 
+It shows this one where Windows lists the installed programs:
+
+  manufacturer        name of the company, without characters a shell command
+                      or a resource script gives a meaning to
+
 And these as switches:
 
   websocket-fallback  Y lets the client go to its servers over wss on its own
@@ -35,6 +40,10 @@ And these as switches:
                       server answers a peer's challenge for the signed-in user
   ab-refresh-interval seconds after which the address books are pulled again,
                       60 at least; without it only when the user asks
+  pairing-keys        the keys the API server signs with: <kid>:<base64> of an
+                      Ed25519 public key, several separated by spaces. With
+                      them a device can belong to an account, see
+                      docs/pairing.md
 
 sign --default KEY=VALUE adds a fixed setting the config does not set itself;
 a build uses it to name its own source.
@@ -60,6 +69,10 @@ SETTINGS_KEYS = ("default-settings", "override-settings")
 APP_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\Z")
 URL_KEYS = ("source-url", "privacy-url", "website-url")
 URL_PATTERN = re.compile(r"https://[^\s\"<>\\]+\Z")
+MANUFACTURER_PATTERN = re.compile(r"[^\s\"<>\\&|^%](?:[^\"<>\\&|^%\x00-\x1f]*)\Z")
+PAIRING_KID_PATTERN = re.compile(r"[A-Za-z0-9_-]+\Z")
+# The id a device signs with.
+PAIRING_KID_OF_DEVICES = "dev"
 
 
 def fail(message):
@@ -117,6 +130,20 @@ def validate_config(config):
     for key in URL_KEYS:
         if key in config and not URL_PATTERN.match(config[key]):
             fail(f"{key} must be an https address")
+    if not MANUFACTURER_PATTERN.match(config.get("manufacturer", "x")):
+        fail("manufacturer must be plain text")
+    if "pairing-keys" in config:
+        validate_pairing_keys(config["pairing-keys"])
+
+
+def validate_pairing_keys(keys):
+    if not keys.split():
+        fail("pairing-keys names no key")
+    for entry in keys.split():
+        kid, _, key = entry.partition(":")
+        if not PAIRING_KID_PATTERN.match(kid) or kid == PAIRING_KID_OF_DEVICES:
+            fail("pairing-keys must consist of <kid>:<base64>")
+        decode_key(f"pairing key {kid}", key, 32)
 
 
 def load_config(path):

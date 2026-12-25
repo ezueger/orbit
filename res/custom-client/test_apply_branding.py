@@ -140,6 +140,7 @@ class ApplyBrandingTest(unittest.TestCase):
 
         manifest = (root / PORTABLE_MANIFEST).read_text(encoding="utf-8")
         for line in (
+            'CompanyName = "Example Ltd."',
             'ProductName = "Example-App"',
             'OriginalFilename = "Example-App.exe"',
             'FileDescription = "Example-App Remote Desktop"',

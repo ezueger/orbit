@@ -137,7 +137,14 @@ def brand_runner_resources(root, app_name, manufacturer):
     )
 
 
-def brand_portable_resources(root, app_name):
+def brand_portable_resources(root, app_name, manufacturer):
+    # The stock manifest names no company, so its entry is new.
+    set_values(
+        root / PORTABLE_MANIFEST,
+        {"LegalCopyright": f'CompanyName = "{manufacturer}"\n'},
+        lambda key: rf'^()({key} = ")',
+        "entry",
+    )
     set_values(
         root / PORTABLE_MANIFEST,
         {
@@ -163,7 +170,7 @@ def command_source(args):
     app_name = require_app_name(args.config)
     manufacturer = check_resource_text("manufacturer", args.manufacturer or app_name)
     brand_runner_resources(root, app_name, manufacturer)
-    brand_portable_resources(root, app_name)
+    brand_portable_resources(root, app_name, manufacturer)
     icon = Path(args.assets) / "icon.ico"
     if icon.is_file():
         for target in ICON_TARGETS:

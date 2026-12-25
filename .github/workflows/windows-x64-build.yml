@@ -276,6 +276,10 @@ jobs:
         shell: bash
         run: |
           cp custom-client/custom.txt rustdesk/custom.txt
+          # The prebuilt printer adapter ends the process when custom.txt is not
+          # signed with the stock key. It is not made for other clients, so a
+          # custom client ships without remote printing.
+          rm -rf rustdesk/printer_driver_adapter.dll rustdesk/drivers
           if [ -n "$CUSTOM_CLIENT_APP_NAME" ]; then
             python res/custom-client/apply_branding.py output --config custom-client/custom.txt --dist rustdesk
           fi
@@ -300,6 +304,23 @@ jobs:
           if (app_data / "RustDesk").exists() or not (app_data / app_name).is_dir():
               raise SystemExit("the client did not take the app name from custom.txt")
           print("the client runs under the app name from custom.txt")
+
+      # --get-id returns before the server side of the client is up. A client
+      # that dies there still installs, but nobody can connect to it.
+      # The runner must not register with the server of the config, so the client
+      # gets no network here.
+      - name: Check that the server process stays up
+        if: ${{ inputs.config != '' }}
+        run: |
+          $exe = Get-ChildItem rustdesk/*.exe | Select-Object -First 1
+          New-NetFirewallRule -DisplayName 'server check' -Direction Outbound -Program $exe.FullName -Action Block -ErrorAction Stop | Out-Null
+          $process = Start-Process $exe.FullName -ArgumentList '--server' -PassThru
+          $null = $process.Handle
+          if ($process.WaitForExit(20000)) {
+            throw "$($exe.Name) --server ended with code $($process.ExitCode)"
+          }
+          Stop-Process -Id $process.Id -Force
+          Write-Output "$($exe.Name) --server stays up"
 
       - name: Check the name in the executable
         if: ${{ env.CUSTOM_CLIENT_APP_NAME != '' }}

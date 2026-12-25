@@ -51,11 +51,15 @@ jobs:
         env:
           CUSTOM_CLIENT_ED25519_SEED: ${{ secrets.CUSTOM_CLIENT_ED25519_SEED }}
           CUSTOM_CLIENT_CONFIG: ${{ secrets[format('CUSTOM_CLIENT_CONFIG_{0}', inputs.config)] }}
+          CUSTOM_CLIENT_MANUFACTURER: ${{ vars.CUSTOM_CLIENT_MANUFACTURER }}
         run: |
           python res/custom-client/generate_custom_client.py check-key
           # Whoever gets the build can get its source: the commit it was made from.
-          python res/custom-client/generate_custom_client.py sign \
-            --default "source-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}" \
+          defaults=(--default "source-url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}")
+          if [ -n "$CUSTOM_CLIENT_MANUFACTURER" ]; then
+            defaults+=(--default "manufacturer=$CUSTOM_CLIENT_MANUFACTURER")
+          fi
+          python res/custom-client/generate_custom_client.py sign "${defaults[@]}" \
             --output custom-client/custom.txt
           python res/custom-client/generate_custom_client.py verify --input custom-client/custom.txt
 

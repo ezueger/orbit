@@ -43,6 +43,8 @@ enum Question {
     Request(String),
     /// Takes `pairing1`.
     Document(String),
+    /// `release1`, empty unless the pairing was ended here and the API server may not know yet.
+    Release,
 }
 
 // ------------------------------------------------------------------ the main window
@@ -55,7 +57,9 @@ pub async fn start() -> String {
         return json!({ "error": "Please sign in", "code": "unauthenticated" }).to_string();
     }
     let answer = match ask_server().await {
-        Ok(client::Start { mode, nonce, team }) => {
+        Ok(client::Start {
+            mode, nonce, team, ..
+        }) => {
             *NONCE.lock().unwrap() = Some(nonce);
             json!({ "renew": mode == client::Mode::Renew, "team": team.unwrap_or_default() })
         }
@@ -74,32 +78,39 @@ async fn ask_server() -> ResultType<client::Start> {
     let proof = crate::decode64(ask(Question::Proof).await?)?;
     let device = client::Device::signed(proof)
         .ok_or_else(|| anyhow!("Invalid answer about this device"))?;
-    client::start(&device).await
+    // Without it the server knows only after the next heartbeat that the previous owner is gone.
+    let release = ask(Question::Release).await?;
+    client::start(&device, Some(release).filter(|release| !release.is_empty())).await
 }
 
-/// Pairs the device, after the user's yes. Empty if it is paired now, else what went wrong.
+/// Pairs the device, after the user's yes. The answer is JSON for the main window: `done` if it is
+/// paired now, else `pending` with what the user has to know, or `error`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn complete(share_with_team: bool) -> String {
-    match pair(share_with_team).await {
-        Ok(()) => String::new(),
+    let answer = match pair(share_with_team).await {
+        Ok(None) => json!({ "done": true }),
+        Ok(Some(pending)) => json!({ "pending": pending }),
         Err(error) => {
             log::error!("Failed to pair this device: {error}");
-            error.to_string()
+            json!({ "error": error.to_string() })
         }
-    }
+    };
+    answer.to_string()
 }
 
-async fn pair(share_with_team: bool) -> ResultType<()> {
+async fn pair(share_with_team: bool) -> ResultType<Option<&'static str>> {
     let Some(nonce) = NONCE.lock().unwrap().take() else {
         bail!("Nothing to pair");
     };
     let request = ask(Question::Request(nonce.clone())).await?;
-    let body = json!({ "nonce": nonce, "request": request, "share_with_team": share_with_team });
-    let client::Complete { pairing } =
-        client::call(client::PATH_COMPLETE, body, client::PAIR_TIMEOUT).await?;
-    // If this fails, the device gets the document with its next heartbeat.
-    ask(Question::Document(pairing)).await?;
-    Ok(())
+    match client::complete(&nonce, &request, share_with_team).await? {
+        client::Outcome::Paired(document) => {
+            // If this fails, the device gets the document with its next heartbeat.
+            ask(Question::Document(document)).await?;
+            Ok(None)
+        }
+        client::Outcome::Pending(tip) => Ok(Some(tip)),
+    }
 }
 
 async fn ask(question: Question) -> ResultType<String> {
@@ -132,6 +143,7 @@ pub async fn answer(question: &str) -> String {
             Ok(Question::Proof) => proof().await.map(crate::encode64),
             Ok(Question::Request(nonce)) => sign_request(&nonce),
             Ok(Question::Document(document)) => host::apply(&document).map(|()| String::new()),
+            Ok(Question::Release) => host::open_release().map(Option::unwrap_or_default),
             Err(error) => Err(error.into()),
         }
     };
@@ -226,6 +238,7 @@ mod tests {
             (Question::Proof, r#""proof""#),
             (Question::Request("n".to_owned()), r#"{"request":"n"}"#),
             (Question::Document("d".to_owned()), r#"{"document":"d"}"#),
+            (Question::Release, r#""release""#),
         ] {
             assert_eq!(serde_json::to_string(&question).unwrap(), text);
             assert_eq!(serde_json::from_str::<Question>(text).unwrap(), question);

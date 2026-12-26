@@ -20,6 +20,8 @@ const QUERY_TIMEOUT_SECS: u64 = 60 * 3;
 const REQUESTING_ACCOUNT_AUTH: &str = "Requesting account auth";
 const WAITING_ACCOUNT_AUTH: &str = "Waiting account auth";
 const LOGIN_ACCOUNT_AUTH: &str = "Login account auth";
+/// The local option that says that the account signs in for one step only.
+const OPTION_TEMPORARY_SIGN_IN: &str = "temporary-sign-in";
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct OidcAuthUrl {
@@ -170,6 +172,8 @@ impl OidcSession {
             "uuid": uuid,
             "deviceInfo": crate::ui_interface::get_login_device_info(),
             "apiDomain": api_server,
+            // The server signs the browser out again too.
+            "once": LocalConfig::get_option(OPTION_TEMPORARY_SIGN_IN) == "Y",
         })
         .to_string();
         let resp = crate::post_request_sync(format!("{}/api/oidc/auth", api_server), body, "")?;

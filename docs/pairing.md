@@ -81,16 +81,23 @@ itself where it knows that it got in with a grant.
 The device tells in `LoginResponse` how the session began (`session_auth`) and whether it is paired. The
 client offers a pairing in a remote desktop session that began with a permanent password or a grant.
 
-1. `POST /api/orbit/pair/start` with `{"id", "signed_id_pk"}` returns `{"mode", "nonce", "team"}`. `mode`
-   is `pair`, or `renew` if the device belongs to somebody already and only its key is new. `team` is the
-   team the device can be shared with, or `null`.
+1. `POST /api/orbit/pair/start` with `{"id", "signed_id_pk"}` returns `{"mode", "nonce", "team", "pending"}`.
+   `mode` is `pair`, or `renew` if the device belongs to somebody already and only its key is new. `team` is
+   the team the device can be shared with, or `null`. `pending` is what an earlier pairing of this account
+   still waits for (see below), or `null`; the client does not offer the pairing again then.
 2. The client sends the nonce to the device (`Misc.pairing.start`), which answers with `pairreq1`:
    `id`, `uuid`, `nonce`, `auth` and `seq`, the highest running number it has seen. `auth` is
    `permanent_password`, `grant`, `one_time_password` or `approval`, or `local` without a session (see
    below). What each is good for is up to the server; whoever was let in once should not leave as the
    owner.
 3. `POST /api/orbit/pair/complete` with `{"nonce", "request", "share_with_team"}` returns
-   `{"pairing": "pairing1.…"}`, which the client passes on (`Misc.pairing.document`).
+   `{"pairing": "pairing1.…"}`, which the client passes on (`Misc.pairing.document`), or `{"pending"}`.
+
+The server may want somebody's yes before the device gets an owner. Then it answers with `pending` instead of
+a document: `confirmation` if the account has to confirm an e-mail, `owner` if the previous owner has to agree.
+Until then nothing changes on the device, and the preset password stays on. After the yes the device gets the
+document with a heartbeat. It takes it although the request may be days old, because it remembers the last eight
+requests it signed (`req`).
 
 `pairing1`:
 
@@ -124,13 +131,16 @@ A device that belongs to nobody offers the pairing in its main window. Whoever c
 settings and has an account pairs it with the same two calls, without a session. Somebody who is not signed in
 signs in for this one step, and the client signs out again whatever comes of it (`temporary-sign-in` in the
 local options, which the next start obeys if the program ends before). An account that stays signed in would
-open other devices from a computer that may be somebody else's.
+open other devices from a computer that may be somebody else's. The same goes for the browser: the client sends
+`"once": true` with `POST /api/oidc/auth`, and the server ends the session it opened there.
 
 - The device gets its own `signed_id_pk`. It sends the rendezvous server a `RequestRelay` for its own id
   and answers the request it then receives with a `RelayResponse` that names its id. The server adds the
   signed `IdPk` to that answer and passes it back. Nobody connects to a relay. A device that the request
   does not reach, because it is not registered over UDP, is paired from a session.
 - `auth` in `pairreq1` is `local`.
+- If the pairing was just ended here, `pair/start` carries the `release1` for it in `release`. The server
+  would otherwise not know before the next heartbeat.
 
 While another computer controls the device its main window does not take input, unless the device allows
 remote changes of its configuration.

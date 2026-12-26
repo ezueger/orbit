@@ -309,14 +309,20 @@ pub fn sign_request(nonce: &[u8], auth: Auth) -> ResultType<String> {
     host().change(|state| state.sign_request(identity.device(), &uuid, nonce, auth, &identity.sk))
 }
 
+fn sign_release(state: &State) -> ResultType<Option<String>> {
+    let identity = Identity::get()?;
+    state.sign_release(identity.device(), &identity.sk)
+}
+
+/// What the device tells the server until it confirms that the pairing was ended here.
+pub(super) fn open_release() -> ResultType<Option<String>> {
+    sign_release(&host().state)
+}
+
 pub fn heartbeat() -> Option<Value> {
     if !super::enabled() {
         return None;
     }
-    let release = |state: &State| -> ResultType<Option<String>> {
-        let identity = Identity::get()?;
-        state.sign_release(identity.device(), &identity.sk)
-    };
     let mut host = host();
     if host.unsaved {
         host.store();
@@ -326,7 +332,7 @@ pub fn heartbeat() -> Option<Value> {
         "own_password": Config::has_local_permanent_password(),
         "guest_seq": host.guest.seq(),
     });
-    match release(&host.state) {
+    match sign_release(&host.state) {
         Ok(Some(release)) => pairing["release"] = json!(release),
         Ok(None) => {}
         Err(error) => {

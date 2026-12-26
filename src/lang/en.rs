@@ -306,5 +306,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_ended_tip", "Easy access was ended here. Until it is granted again, nobody gets in without a password."),
         ("pairing_end_tip", "End easy access? The owner, the owner's team and support no longer get in without a password. The preset password stays off. After that easy access is granted again here in the main window, or from a session that began with a permanent password set here."),
         ("pairing_here_tip", "Grant your account easy access to this device? From then on you get in without a password, and the preset password of this device is turned off for good."),
+        ("pairing_confirm_tip", "An email is on its way to you. Easy access begins as soon as you confirm it there. You are asked only once for each device."),
+        ("pairing_ask_owner_tip", "This device belonged to somebody else. Easy access begins as soon as the previous owner agrees. You will get an email about the decision."),
     ].iter().cloned().collect();
 }

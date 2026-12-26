@@ -37,18 +37,21 @@ Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
       start = jsonDecode(await _askServer('pair-here-start'));
     }
     if (start['error'] != null) {
-      _showPairingError(start['error']);
+      _showPairingResult('custom-error', start['error']);
       return;
     }
     final answer =
         await _askToPairThisDevice(start['renew'] == true, start['team'] ?? '');
     if (answer == null) return;
-    final error = await _askServer(answer);
+    final result = jsonDecode(await _askServer(answer));
     onPaired();
-    if (error.isEmpty) {
-      showToast(translate('pairing_done_tip'));
+    if (result['error'] != null) {
+      _showPairingResult('custom-error', result['error']);
+    } else if (result['pending'] != null) {
+      // Somebody has to agree first. The device hears of it with a heartbeat.
+      _showPairingResult('custom-info', result['pending']);
     } else {
-      _showPairingError(error);
+      showToast(translate('pairing_done_tip'));
     }
   } finally {
     await userModel.endTemporarySignIn();
@@ -66,10 +69,10 @@ Future<String> _askServer(String key) async {
   }
 }
 
-void _showPairingError(String error) {
+void _showPairingResult(String type, String text) {
   gFFI.dialogManager.show((setState, close, context) => CustomAlertDialog(
         title: null,
-        content: msgboxContent('custom-error', 'Easy access', error),
+        content: msgboxContent(type, 'Easy access', text),
         actions: [dialogButton('OK', onPressed: close)],
         onSubmit: close,
         onCancel: close,

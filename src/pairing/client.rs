@@ -31,12 +31,14 @@ use std::{
 
 const PATH_CONNECT: &str = "/api/orbit/connect";
 const PATH_START: &str = "/api/orbit/pair/start";
-pub(super) const PATH_COMPLETE: &str = "/api/orbit/pair/complete";
+const PATH_COMPLETE: &str = "/api/orbit/pair/complete";
 /// The option of a peer whose user does not want to be asked again.
 const OPTION_DO_NOT_ASK: &str = "pairing-do-not-ask";
 /// In milliseconds. Every connection waits for the grant, also one that has a password.
 const CONNECT_TIMEOUT: u64 = 4_000;
-pub(super) const PAIR_TIMEOUT: u64 = 10_000;
+const START_TIMEOUT: u64 = 10_000;
+/// The API server may have to send an e-mail before it answers.
+const COMPLETE_TIMEOUT: u64 = 30_000;
 const DEVICE_TIMEOUT: u64 = 20_000;
 /// How long a session goes without grants after the API server did not answer. A window with many
 /// tunnels would wait for each of them.
@@ -149,7 +151,7 @@ pub(super) fn refusal(error: &anyhow::Error) -> Option<&str> {
         .map(|refusal| refusal.error.as_str())
 }
 
-pub(super) async fn call<T: DeserializeOwned>(
+async fn call<T: DeserializeOwned>(
     path: &str,
     body: Value,
     milliseconds: u64,
@@ -179,6 +181,8 @@ pub(super) struct Start {
     pub(super) nonce: String,
     /// The team the device can be shared with.
     pub(super) team: Option<String>,
+    /// Who still has to agree to what this account asked for before.
+    pub(super) pending: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -190,13 +194,49 @@ pub(super) enum Mode {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Complete {
-    pub(super) pairing: String,
+struct Complete {
+    pairing: Option<String>,
+    pending: Option<String>,
 }
 
-pub(super) async fn start(device: &Device) -> ResultType<Start> {
-    let body = json!({ "id": device.id, "signed_id_pk": device.signed_id_pk() });
-    call(PATH_START, body, PAIR_TIMEOUT).await
+/// What came of a pairing.
+#[derive(Debug, PartialEq)]
+pub(super) enum Outcome {
+    /// The document for the device.
+    Paired(String),
+    /// Somebody has to agree first. Until then the device stays as it is, and it gets the document
+    /// with a heartbeat. The text for the user.
+    Pending(&'static str),
+}
+
+impl Complete {
+    fn outcome(self) -> ResultType<Outcome> {
+        match (self.pairing, self.pending.as_deref()) {
+            (Some(pairing), _) => Ok(Outcome::Paired(pairing)),
+            (None, Some("owner")) => Ok(Outcome::Pending("pairing_ask_owner_tip")),
+            (None, Some(_)) => Ok(Outcome::Pending("pairing_confirm_tip")),
+            (None, None) => bail!("Invalid answer of the API server"),
+        }
+    }
+}
+
+/// `release` is what the device signed when its pairing was ended there, if the caller has it.
+pub(super) async fn start(device: &Device, release: Option<String>) -> ResultType<Start> {
+    let body =
+        json!({ "id": device.id, "signed_id_pk": device.signed_id_pk(), "release": release });
+    call(PATH_START, body, START_TIMEOUT).await
+}
+
+/// `request` is the answer of the device to `nonce`.
+pub(super) async fn complete(
+    nonce: &str,
+    request: &str,
+    share_with_team: bool,
+) -> ResultType<Outcome> {
+    let body = json!({ "nonce": nonce, "request": request, "share_with_team": share_with_team });
+    call::<Complete>(PATH_COMPLETE, body, COMPLETE_TIMEOUT)
+        .await?
+        .outcome()
 }
 
 pub enum Access {
@@ -285,7 +325,11 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         return;
     }
     tokio::spawn(async move {
-        match start(&device).await {
+        match start(&device, None).await {
+            // The user has asked for it already.
+            Ok(Start {
+                pending: Some(_), ..
+            }) => {}
             Ok(Start { mode, team, .. }) if mode == Mode::Pair || new_key => {
                 let msgtype = match mode {
                     Mode::Pair => "pairing-offer",
@@ -360,7 +404,10 @@ pub fn pair(
     let interface = interface.clone();
     tokio::spawn(async move {
         match run(interface.clone(), &device, share_with_team, answer).await {
-            Ok(()) => {
+            Ok(Some(pending)) => {
+                interface.msgbox("custom-nocancel-info", "Easy access", pending, "");
+            }
+            Ok(None) => {
                 interface.get_lch().write().unwrap().pairing.accepted_key = None;
                 interface.msgbox(
                     "custom-nocancel-success",
@@ -378,14 +425,15 @@ pub fn pair(
     Some(sender)
 }
 
+/// Returns what the user has to know if somebody has to agree first.
 async fn run(
     interface: impl Interface,
     device: &Device,
     share_with_team: bool,
     answer: oneshot::Receiver<Pairing>,
-) -> ResultType<()> {
+) -> ResultType<Option<&'static str>> {
     use message_proto::pairing::Union;
-    let Start { nonce, .. } = start(device).await?;
+    let Start { nonce, .. } = start(device, None).await?;
     send(&interface, Union::Start(crate::decode64(&nonce)?.into()));
     let answer = timeout(DEVICE_TIMEOUT, answer)
         .await
@@ -395,10 +443,13 @@ async fn run(
         Some(Union::Error(error)) => bail!("The remote device refused: {error}"),
         _ => bail!("Unexpected answer from the remote device"),
     };
-    let body = json!({ "nonce": nonce, "request": request, "share_with_team": share_with_team });
-    let Complete { pairing } = call(PATH_COMPLETE, body, PAIR_TIMEOUT).await?;
-    send(&interface, Union::Document(pairing));
-    Ok(())
+    match complete(&nonce, &request, share_with_team).await? {
+        Outcome::Paired(document) => {
+            send(&interface, Union::Document(document));
+            Ok(None)
+        }
+        Outcome::Pending(tip) => Ok(Some(tip)),
+    }
 }
 
 fn send(interface: &impl Interface, union: message_proto::pairing::Union) {
@@ -445,7 +496,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(start.mode, Mode::Renew);
-        assert!(start.team.is_none());
+        assert!(start.team.is_none() && start.pending.is_none());
         assert_eq!(
             Answer::parse("pair-and-share"),
             Some(Answer::Pair {
@@ -453,6 +504,29 @@ mod tests {
             })
         );
         assert_eq!(Answer::parse("yes"), None);
+    }
+
+    #[test]
+    fn a_pairing_is_done_or_waits_for_somebody() {
+        let outcome = |answer: &str| {
+            parse_answer::<Complete>(200, answer)
+                .unwrap()
+                .outcome()
+                .ok()
+        };
+        assert_eq!(
+            outcome(r#"{"pairing":"pairing1.k.p.s","device":{"owner":"Jane"}}"#),
+            Some(Outcome::Paired("pairing1.k.p.s".to_owned()))
+        );
+        assert_eq!(
+            outcome(r#"{"pending":"confirmation"}"#),
+            Some(Outcome::Pending("pairing_confirm_tip"))
+        );
+        assert_eq!(
+            outcome(r#"{"pending":"owner"}"#),
+            Some(Outcome::Pending("pairing_ask_owner_tip"))
+        );
+        assert_eq!(outcome("{}"), None);
     }
 
     #[test]

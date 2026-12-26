@@ -711,7 +711,7 @@ pub fn start_pairing_here() -> String {
     crate::pairing::local::start()
 }
 
-/// Pairs this device, after the user's yes. Empty if it is paired now, else what went wrong.
+/// Pairs this device, after the user's yes. JSON for the main window.
 pub fn pair_here(_share_with_team: bool) -> String {
     #[cfg(target_os = "ios")]
     return String::new();

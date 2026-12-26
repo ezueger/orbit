@@ -36,7 +36,7 @@ class UserModel {
     if (preferred.isEmpty || preferred == username) {
       return username;
     }
-    return '$preferred (@$username)';
+    return '$preferred ($username)';
   }
 
   WeakReference<FFI> parent;

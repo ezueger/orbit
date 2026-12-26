@@ -199,7 +199,7 @@ class _MyGroupState extends State<MyGroup> {
     final isDuplicate = (displayNameCount[dn] ?? 0) > 1;
     final displayName =
         isDuplicate && user.displayName.trim().isNotEmpty
-            ? '${user.displayName} (@$username)'
+            ? '${user.displayName} ($username)'
             : dn;
     return InkWell(onTap: () {
       isSelectedDeviceGroup.value = false;

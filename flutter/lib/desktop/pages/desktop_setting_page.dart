@@ -2377,7 +2377,7 @@ class _AccountState extends State<_Account> {
     return Obx(() => _Button(
         gFFI.userModel.userName.value.isEmpty
             ? 'Login'
-            : '${translate('Logout')} (${gFFI.userModel.accountLabelWithHandle})',
+            : '${translate('Logout')} (${gFFI.userModel.displayNameOrUserName})',
         () => {
               gFFI.userModel.userName.value.isEmpty
                   ? loginDialog()
@@ -2416,7 +2416,7 @@ class _AccountState extends State<_Account> {
                         const SizedBox(height: 2),
                         SelectionArea(
                           child: Text(
-                            '@${gFFI.userModel.userName.value}',
+                            gFFI.userModel.userName.value,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

@@ -651,6 +651,13 @@ impl Client {
         }
     }
 
+    /// How long the direct attempts may take while a relay is waiting. A firewall that drops the
+    /// packets silently would otherwise cost `CONNECT_TIMEOUT` on the first contact with a peer,
+    /// before `direct_failures` knows better.
+    fn direct_timeout_before_relay(connect_timeout: u64, fallback_delay: u64, min: u64) -> u64 {
+        connect_timeout.min(fallback_delay.max(min))
+    }
+
     /// UDP-NAT-test wait when the TCP clock is implausible (see TCP_RTT_PLAUSIBLE_MIN). The
     /// normal bound is `rtt / 2`: the test has been running since before the TCP connect, so on
     /// a network where TCP RTT ~ UDP RTT its response has already landed. A transparent TCP
@@ -1463,6 +1470,13 @@ impl Client {
             }
             if connect_timeout < MIN {
                 connect_timeout = MIN;
+            }
+            if !relay_server.is_empty() {
+                connect_timeout = Self::direct_timeout_before_relay(
+                    connect_timeout,
+                    Self::relay_fallback_delay_ms(),
+                    MIN,
+                );
             }
         }
         log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
@@ -5643,6 +5657,24 @@ async fn udp_nat_connect(
             anyhow!(err)
         })?;
     Ok((res.1, Some(res.0), typ))
+}
+
+#[cfg(test)]
+mod direct_timeout_tests {
+    use super::{Client, CONNECT_TIMEOUT};
+
+    #[test]
+    fn a_blocked_direct_path_does_not_hold_back_the_relay() {
+        let delay = Client::RELAY_FALLBACK_DELAY_MS;
+        // First contact, and a slow answer of the peer multiplied by 6.
+        for long in [CONNECT_TIMEOUT, 3_050 * 6] {
+            assert_eq!(Client::direct_timeout_before_relay(long, delay, 1000), delay);
+        }
+        // A peer known to need the relay keeps its shorter wait.
+        assert_eq!(Client::direct_timeout_before_relay(1000, delay, 1000), 1000);
+        // A tiny configured delay still leaves the direct path its minimum.
+        assert_eq!(Client::direct_timeout_before_relay(CONNECT_TIMEOUT, 10, 1000), 1000);
+    }
 }
 
 #[cfg(test)]

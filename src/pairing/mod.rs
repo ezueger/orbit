@@ -3,6 +3,8 @@
 pub mod client;
 #[cfg(not(target_os = "ios"))]
 pub mod host;
+#[cfg(not(target_os = "ios"))]
+pub mod local;
 
 use base::pairing::ServerKeys;
 use hbb_common::config;

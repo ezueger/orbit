@@ -1086,6 +1086,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                     }
                     .to_owned();
                     allow_err!(stream.send(&Data::Config((name.clone(), Some(ack)))).await);
+                } else if name == crate::pairing::local::IPC_NAME {
+                    let answer = crate::pairing::local::answer(&value).await;
+                    allow_err!(stream.send(&Data::Config((name, Some(answer)))).await);
+                    return;
                 } else if name == "pairing" {
                     // The only change from outside: nobody owns this device any more.
                     crate::pairing::host::release();

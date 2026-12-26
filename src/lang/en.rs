@@ -304,6 +304,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_access_over_tip", "Your access to this device has ended."),
         ("pairing_none_tip", "This device does not belong to anybody."),
         ("pairing_ended_tip", "The pairing was ended here. Until the device is paired again, nobody gets in without a password."),
-        ("pairing_end_tip", "End the pairing? The owner, the owner's team and support no longer get in without a password. The preset password stays off: to pair the device again, set a permanent password here first."),
+        ("pairing_end_tip", "End the pairing? The owner, the owner's team and support no longer get in without a password. The preset password stays off. After that the device is paired again here in the main window, or from a session that began with a permanent password set here."),
+        ("pairing_here_tip", "Pair this device with your account? From then on you get in without a password, and the preset password of this device is turned off for good."),
     ].iter().cloned().collect();
 }

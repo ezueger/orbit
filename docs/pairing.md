@@ -83,8 +83,9 @@ client offers a pairing in a remote desktop session that began with a permanent 
    team the device can be shared with, or `null`.
 2. The client sends the nonce to the device (`Misc.pairing.start`), which answers with `pairreq1`:
    `id`, `uuid`, `nonce`, `auth` and `seq`, the highest running number it has seen. `auth` is
-   `permanent_password`, `grant`, `one_time_password` or `approval`. What each is good for is up to the
-   server; whoever was let in once should not leave as the owner.
+   `permanent_password`, `grant`, `one_time_password` or `approval`, or `local` without a session (see
+   below). What each is good for is up to the server; whoever was let in once should not leave as the
+   owner.
 3. `POST /api/orbit/pair/complete` with `{"nonce", "request", "share_with_team"}` returns
    `{"pairing": "pairing1.…"}`, which the client passes on (`Misc.pairing.document`).
 
@@ -114,12 +115,26 @@ The state is in `<app name>_pairing.json` next to the configuration. If the file
 password stays off and the server sends the rest again. On Linux and macOS each profile has its own file.
 Installing a copy that ran without installation takes its file along.
 
+### At the device
+
+A device that belongs to nobody offers the pairing in its main window. Whoever is signed in there and can
+unlock the security settings pairs it with the same two calls, without a session:
+
+- The device gets its own `signed_id_pk`. It sends the rendezvous server a `RequestRelay` for its own id
+  and answers the request it then receives with a `RelayResponse` that names its id. The server adds the
+  signed `IdPk` to that answer and passes it back. Nobody connects to a relay. A device that the request
+  does not reach, because it is not registered over UDP, is paired from a session.
+- `auth` in `pairreq1` is `local`.
+
+While another computer controls the device its main window does not take input, unless the device allows
+remote changes of its configuration.
+
 ## Release
 
 The main window shows whom the device belongs to. The server can release a device; the device learns it
 with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing: the device refuses every grant at once and sends
 `release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
-that state.
+that state, from a session that began with a permanent password or at the device.
 
 ## Heartbeat
 

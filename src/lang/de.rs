@@ -849,11 +849,12 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_none_tip", "Dieses Gerät gehört niemandem."),
         ("pairing_ended_tip", "Das Pairing wurde hier beendet. Bis zum nächsten Pairing kommt niemand ohne Passwort hinein."),
         ("End pairing", "Pairing beenden"),
-        ("pairing_end_tip", "Pairing beenden? Besitzer, Team und Support kommen dann nicht mehr ohne Passwort hinein. Das voreingestellte Passwort bleibt aus: Für ein neues Pairing muss hier zuerst ein permanentes Passwort gesetzt werden."),
+        ("pairing_end_tip", "Pairing beenden? Besitzer, Team und Support kommen dann nicht mehr ohne Passwort hinein. Das voreingestellte Passwort bleibt aus. Neu pairen lässt sich das Gerät danach hier im Hauptfenster oder aus einer Sitzung mit einem hier gesetzten permanenten Passwort."),
         ("Owner of this device", "Besitzer dieses Geräts"),
         ("Owner's team", "Team des Besitzers"),
         ("Support", "Support"),
         ("Switching sides needs the password of the device", "Zum Seitenwechsel ist das Passwort des Geräts nötig"),
         ("The preset password is off on this device", "Das voreingestellte Passwort ist auf diesem Gerät abgeschaltet"),
+        ("pairing_here_tip", "Dieses Gerät mit Ihrem Konto pairen? Danach kommen Sie ohne Passwort hinein, und das voreingestellte Passwort dieses Geräts ist dauerhaft aus."),
     ].iter().cloned().collect();
 }

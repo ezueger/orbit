@@ -731,6 +731,12 @@ impl RendezvousMediator {
     }
 
     async fn handle_request_relay(&self, rr: RequestRelay, server: ServerPtr) -> ResultType<()> {
+        // This device asked about itself. Nobody goes to a relay.
+        #[cfg(not(target_os = "ios"))]
+        if let Some(answer) = crate::pairing::local::own_relay_request(&rr) {
+            let mut socket = connect_tcp(&*self.host, CONNECT_TIMEOUT).await?;
+            return socket.send(&answer).await;
+        }
         if let Err(err) = self.check_relay_request(&rr, Instant::now()) {
             hbb_common::throttled_log!(PUNCH_LOG_INTERVAL, warn, "Ignored relay request: {}", err);
             return Ok(());

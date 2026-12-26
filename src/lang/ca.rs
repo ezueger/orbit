@@ -855,5 +855,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Support", ""),
         ("Switching sides needs the password of the device", ""),
         ("The preset password is off on this device", ""),
+        ("pairing_here_tip", ""),
     ].iter().cloned().collect();
 }

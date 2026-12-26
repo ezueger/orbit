@@ -703,6 +703,22 @@ pub fn get_pairing() -> Option<String> {
     }
 }
 
+/// Asks whether the account that is signed in may pair this device. See `pairing::local`.
+pub fn start_pairing_here() -> String {
+    #[cfg(target_os = "ios")]
+    return String::new();
+    #[cfg(not(target_os = "ios"))]
+    crate::pairing::local::start()
+}
+
+/// Pairs this device, after the user's yes. Empty if it is paired now, else what went wrong.
+pub fn pair_here(_share_with_team: bool) -> String {
+    #[cfg(target_os = "ios")]
+    return String::new();
+    #[cfg(not(target_os = "ios"))]
+    crate::pairing::local::complete(_share_with_team)
+}
+
 pub fn release_pairing() {
     #[cfg(target_os = "android")]
     crate::pairing::host::release();

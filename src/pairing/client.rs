@@ -31,12 +31,12 @@ use std::{
 
 const PATH_CONNECT: &str = "/api/orbit/connect";
 const PATH_START: &str = "/api/orbit/pair/start";
-const PATH_COMPLETE: &str = "/api/orbit/pair/complete";
+pub(super) const PATH_COMPLETE: &str = "/api/orbit/pair/complete";
 /// The option of a peer whose user does not want to be asked again.
 const OPTION_DO_NOT_ASK: &str = "pairing-do-not-ask";
 /// In milliseconds. Every connection waits for the grant, also one that has a password.
 const CONNECT_TIMEOUT: u64 = 4_000;
-const PAIR_TIMEOUT: u64 = 10_000;
+pub(super) const PAIR_TIMEOUT: u64 = 10_000;
 const DEVICE_TIMEOUT: u64 = 20_000;
 /// How long a session goes without grants after the API server did not answer. A window with many
 /// tunnels would wait for each of them.
@@ -85,7 +85,7 @@ impl Peer {
     }
 }
 
-struct Device {
+pub(super) struct Device {
     id: String,
     pk: Vec<u8>,
     signed_id_pk: Vec<u8>,
@@ -99,12 +99,17 @@ impl Device {
             return None;
         }
         let pk = trust.verified_key()?;
-        let signed_id_pk = &login.pairing.signed_id_pk;
+        let device = Self::signed(login.pairing.signed_id_pk.clone())?;
+        (device.id == login.get_id() && device.pk[..] == pk[..]).then(|| device)
+    }
+
+    /// The device a signed `IdPk` is about. Whose signature that is, the API server checks.
+    pub(super) fn signed(signed_id_pk: Vec<u8>) -> Option<Self> {
         let signed = IdPk::parse_from_bytes(signed_id_pk.get(sign::SIGNATUREBYTES..)?).ok()?;
-        (signed.id == login.get_id() && signed.pk[..] == pk[..]).then(|| Self {
+        Some(Self {
             id: signed.id,
-            pk: pk.to_vec(),
-            signed_id_pk: signed_id_pk.clone(),
+            pk: signed.pk.to_vec(),
+            signed_id_pk,
         })
     }
 
@@ -134,12 +139,21 @@ impl fmt::Display for Refusal {
 impl std::error::Error for Refusal {}
 
 fn is_refused_with(error: &anyhow::Error, code: &str) -> bool {
-    error
-        .downcast_ref::<Refusal>()
-        .map_or(false, |refusal| refusal.error == code)
+    refusal(error) == Some(code)
 }
 
-async fn call<T: DeserializeOwned>(path: &str, body: Value, milliseconds: u64) -> ResultType<T> {
+/// The code with which the server refused, if it did.
+pub(super) fn refusal(error: &anyhow::Error) -> Option<&str> {
+    error
+        .downcast_ref::<Refusal>()
+        .map(|refusal| refusal.error.as_str())
+}
+
+pub(super) async fn call<T: DeserializeOwned>(
+    path: &str,
+    body: Value,
+    milliseconds: u64,
+) -> ResultType<T> {
     let (status, answer) = user_api::post(path, body.to_string(), milliseconds).await?;
     parse_answer(status, &answer)
 }
@@ -160,27 +174,27 @@ struct Connect {
 }
 
 #[derive(Deserialize)]
-struct Start {
-    mode: Mode,
-    nonce: String,
+pub(super) struct Start {
+    pub(super) mode: Mode,
+    pub(super) nonce: String,
     /// The team the device can be shared with.
-    team: Option<String>,
+    pub(super) team: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Mode {
+pub(super) enum Mode {
     Pair,
     /// The device belongs to somebody already, only its key is new.
     Renew,
 }
 
 #[derive(Deserialize)]
-struct Complete {
-    pairing: String,
+pub(super) struct Complete {
+    pub(super) pairing: String,
 }
 
-async fn start(device: &Device) -> ResultType<Start> {
+pub(super) async fn start(device: &Device) -> ResultType<Start> {
     let body = json!({ "id": device.id, "signed_id_pk": device.signed_id_pk() });
     call(PATH_START, body, PAIR_TIMEOUT).await
 }

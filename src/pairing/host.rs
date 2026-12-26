@@ -101,6 +101,12 @@ impl Identity {
     }
 }
 
+/// The id of this device and its public key.
+pub(super) fn identity() -> ResultType<(String, Vec<u8>)> {
+    let identity = Identity::get()?;
+    Ok((identity.id, identity.pk))
+}
+
 fn host() -> MutexGuard<'static, Host> {
     HOST.lock().unwrap()
 }

@@ -2806,6 +2806,10 @@ pub fn main_get_common(key: String) -> String {
         return crate::common::has_update_channel().to_string();
     } else if key == "pairing" {
         return ui_interface::get_pairing().unwrap_or_default();
+    } else if key == "pair-here-start" {
+        return ui_interface::start_pairing_here();
+    } else if key == "pair-here" || key == "pair-here-and-share" {
+        return ui_interface::pair_here(key == "pair-here-and-share");
     } else if key == "password-refusal" {
         return ui_interface::get_password_refusal();
     } else {

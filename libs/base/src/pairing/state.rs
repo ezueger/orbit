@@ -31,6 +31,8 @@ pub enum Auth {
     Grant,
     OneTimePassword,
     Approval,
+    /// No session: somebody asks in the main window of the device itself.
+    Local,
 }
 
 impl Auth {
@@ -40,6 +42,7 @@ impl Auth {
             Self::Grant => "grant",
             Self::OneTimePassword => "one_time_password",
             Self::Approval => "approval",
+            Self::Local => "local",
         }
     }
 }
@@ -226,7 +229,7 @@ impl State {
             },
             key,
         )?;
-        if self.refuses_grants && auth == Auth::PermanentPassword {
+        if self.refuses_grants && matches!(auth, Auth::PermanentPassword | Auth::Local) {
             if self.requests.len() >= MAX_REQUESTS {
                 self.requests.remove(0);
             }
@@ -454,6 +457,21 @@ mod tests {
     }
 
     #[test]
+    fn a_release_on_the_device_ends_with_a_pairing_on_the_device() {
+        let mut setup = Setup::new();
+        let pairing = setup.pairing(3, "paired", Some("a"));
+        setup.apply(&pairing).unwrap();
+        setup.state.release();
+
+        setup.request(NONCE, Auth::Local);
+        let mut answer = setup.pairing(4, "paired", Some("b"));
+        answer["req"] = json!(to_base64(NONCE));
+        setup.apply(&answer).unwrap();
+        assert!(setup.state.is_paired() && !setup.state.refuses_grants());
+        assert_eq!(setup.state.owner().unwrap().reference, "b");
+    }
+
+    #[test]
     fn a_device_that_forgot_its_release_is_reminded() {
         let mut setup = Setup::new();
         let released = setup.pairing(5, "released_at_device", None);
@@ -503,6 +521,7 @@ mod tests {
             Auth::Grant,
             Auth::OneTimePassword,
             Auth::Approval,
+            Auth::Local,
         ] {
             assert_eq!(json!(auth), auth.as_str());
         }

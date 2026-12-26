@@ -1009,7 +1009,8 @@ Future<bool?> _openLoginDialog() async {
     );
   }).whenComplete(oidcAuth.close);
 
-  if (res != null) {
+  // For one step only, the devices of the account stay where they are.
+  if (res != null && !UserModel.isTemporarySignIn) {
     await UserModel.updateOtherModels();
   }
 

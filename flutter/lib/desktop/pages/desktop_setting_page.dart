@@ -1068,18 +1068,19 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           if (data.isEmpty) return const Offstage();
           final status = jsonDecode(data);
           final owner = status['owner'];
-          return _Card(title: 'Pairing', children: [
+          final team = status['team'];
+          return _Card(title: 'Easy access', children: [
             Row(children: [
               Expanded(
                   child: Text(owner != null
-                      ? '${translate('Paired with')} $owner'
+                      ? '${translate('Access')}: $owner${team != null ? ' (${translate('Team')}: $team)' : ''}'
                       : translate(status['refuses_grants']
                           ? 'pairing_ended_tip'
                           : 'pairing_none_tip')))
             ]).marginOnly(left: _kContentHMargin),
             if (status['can_release'])
               _Button(
-                  'End pairing',
+                  'End easy access',
                   () => endPairingDialog(() {
                         if (mounted) setState(() {});
                       }),

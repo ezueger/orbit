@@ -3,6 +3,9 @@
 A device can belong to an account of the API server. Whoever the server lets in then opens the device
 without knowing its password, and the password a build came with is off.
 
+In the user interface this is called "Grant easy access". It does not sign anybody in: a device belongs to an
+account whether or not somebody is signed in on it.
+
 This is the contract between client and API server. The client only knows a server that signs whom a
 device belongs to and who may connect. Which accounts these are is the business of the server.
 
@@ -94,9 +97,9 @@ client offers a pairing in a remote desktop session that began with a permanent 
 | Member | |
 |---|---|
 | `id`, `pk` | the device and its public key |
-| `seq` | running number, higher with every change |
+| `seq` | running number, higher with every change of what the document says |
 | `state` | `paired`, `released` or `released_at_device`, which confirms a release on the device |
-| `owner` | `{"ref", "name"}`, `null` when released |
+| `owner` | `{"ref", "name", "team"}`, `null` when released. `team` is the name of the team the owner shares the device with, `null` without one. Names are for display only |
 | `req` | the nonce of the last pairing request, or `null` |
 
 The device takes the document from the session or from a heartbeat, whichever comes first:
@@ -117,8 +120,11 @@ Installing a copy that ran without installation takes its file along.
 
 ### At the device
 
-A device that belongs to nobody offers the pairing in its main window. Whoever is signed in there and can
-unlock the security settings pairs it with the same two calls, without a session:
+A device that belongs to nobody offers the pairing in its main window. Whoever can unlock the security
+settings and has an account pairs it with the same two calls, without a session. Somebody who is not signed in
+signs in for this one step, and the client signs out again whatever comes of it (`temporary-sign-in` in the
+local options, which the next start obeys if the program ends before). An account that stays signed in would
+open other devices from a computer that may be somebody else's.
 
 - The device gets its own `signed_id_pk`. It sends the rendezvous server a `RequestRelay` for its own id
   and answers the request it then receives with a `RelayResponse` that names its id. The server adds the
@@ -131,7 +137,7 @@ remote changes of its configuration.
 
 ## Release
 
-The main window shows whom the device belongs to. The server can release a device; the device learns it
+The main window shows whom the device belongs to and the team it is shared with. The server can release a device; the device learns it
 with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing: the device refuses every grant at once and sends
 `release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
 that state, from a session that began with a permanent password or at the device.

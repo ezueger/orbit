@@ -8,6 +8,7 @@ import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:get/get.dart';
 
 import '../common.dart';
+import '../consts.dart';
 import '../utils/http_service.dart' as http;
 import 'model.dart';
 import 'platform_model.dart';
@@ -50,8 +51,29 @@ class UserModel {
     });
   }
 
+  /// Whether the account is signed in for one step only, see [endTemporarySignIn].
+  static bool get isTemporarySignIn =>
+      bind.mainGetLocalOption(key: kOptionTemporarySignIn) == 'Y';
+
+  static Future<void> beginTemporarySignIn() =>
+      bind.mainSetLocalOption(key: kOptionTemporarySignIn, value: 'Y');
+
+  /// Signs out again, unless the account has been signed in for longer. If the program ends
+  /// before, the next start does it.
+  Future<void> endTemporarySignIn() async {
+    if (!isTemporarySignIn) return;
+    if (isLogin) {
+      await logOut();
+    } else {
+      await reset(resetOther: true);
+    }
+  }
+
   void refreshCurrentUser() async {
     if (bind.isDisableAccount()) return;
+    if (isTemporarySignIn) {
+      await reset(resetOther: true);
+    }
     networkError.value = '';
     networkErrorFromServer.value = false;
     final token = bind.mainGetLocalOption(key: 'access_token');
@@ -138,6 +160,7 @@ class UserModel {
   Future<void> reset({bool resetOther = false}) async {
     await bind.mainSetLocalOption(key: 'access_token', value: '');
     await bind.mainSetLocalOption(key: 'user_info', value: '');
+    await bind.mainSetLocalOption(key: kOptionTemporarySignIn, value: '');
     if (resetOther) {
       await gFFI.abModel.reset();
       await gFFI.groupModel.reset();

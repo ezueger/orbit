@@ -4722,7 +4722,7 @@ pub async fn handle_hash(
             Access::Granted => granted = true,
             Access::KeyChanged if can_ask => {
                 // The answer comes back here.
-                interface.msgbox("pairing-key-changed", "Pairing", "", "");
+                interface.msgbox("pairing-key-changed", "Easy access", "", "");
                 return true;
             }
             _ => {}

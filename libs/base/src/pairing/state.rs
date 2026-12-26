@@ -21,6 +21,8 @@ pub struct Owner {
     #[serde(rename = "ref")]
     pub reference: String,
     pub name: String,
+    /// The team the owner shares the device with, for display.
+    pub team: Option<String>,
 }
 
 /// How a session began. Only the server decides what that is good for.
@@ -157,6 +159,10 @@ impl State {
         let owner = match (pairing.state, pairing.owner) {
             (PairingState::Paired, Some(owner)) => Some(Owner {
                 name: display_name(&owner.name),
+                team: owner
+                    .team
+                    .map(|team| display_name(&team))
+                    .filter(|team| !team.is_empty()),
                 ..owner
             }),
             (PairingState::Paired, None) => bail!("Paired without an owner"),
@@ -370,6 +376,22 @@ mod tests {
     }
 
     #[test]
+    fn sharing_with_a_team_ends_no_session() {
+        let mut setup = Setup::new();
+        for (seq, team, shown) in [
+            (1, Value::Null, None),
+            (2, json!("ACME\n"), Some("ACME")),
+            (3, json!("ACME Domes"), Some("ACME Domes")),
+            (4, Value::Null, None),
+        ] {
+            let mut pairing = setup.pairing(seq, "paired", Some("a"));
+            pairing["owner"]["team"] = team;
+            assert_eq!(setup.apply(&pairing).unwrap(), None, "{}", seq);
+            assert_eq!(setup.state.owner().unwrap().team.as_deref(), shown);
+        }
+    }
+
+    #[test]
     fn what_is_not_for_this_device_or_not_newer_is_ignored() {
         let mut setup = Setup::new();
         let mut other = setup.pairing(3, "paired", Some("a"));
@@ -537,8 +559,12 @@ mod tests {
         let text = serde_json::to_string(&setup.state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), setup.state);
         // Members of a later or an earlier version do no harm.
-        let state: State = serde_json::from_str(r#"{"seq": 4, "added_later": 1}"#).unwrap();
+        let state: State = serde_json::from_str(
+            r#"{"seq": 4, "added_later": 1, "owner": {"ref": "a", "name": "Jane"}}"#,
+        )
+        .unwrap();
         assert_eq!(state.seq(), 4);
+        assert_eq!(state.owner().unwrap().team, None);
         assert!(State::unreadable().preset_password_off());
     }
 }

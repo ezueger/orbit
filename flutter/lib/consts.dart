@@ -250,6 +250,8 @@ const String kOptionToggleViewOnly = "view-only";
 const String kOptionToggleShowMyCursor = "show-my-cursor";
 
 const String kOptionDisableFloatingWindow = "disable-floating-window";
+// Local option: the account is signed in for one step only.
+const String kOptionTemporarySignIn = "temporary-sign-in";
 
 const String kOptionKeepScreenOn = "keep-screen-on";
 

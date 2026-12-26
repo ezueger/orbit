@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
-import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/common/widgets/pairing.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
@@ -396,13 +395,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     _pairing.value = await bind.mainGetCommon(key: 'pairing');
   }
 
-  /// Whoever sits at the device makes it his own: sign in, unlock like the security settings, say
-  /// yes.
-  Future<void> _pairHere() async {
-    if (!gFFI.userModel.isLogin && await loginDialog() != true) return;
-    await unlockSecuritySettings(() => pairThisDeviceDialog(_fetchPairing));
-  }
-
   Widget buildPairingBoard(BuildContext context) {
     final RxBool endHover = false.obs;
     final textColor = Theme.of(context).textTheme.titleLarge?.color;
@@ -410,6 +402,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (_pairing.value.isEmpty) return const Offstage();
       final status = jsonDecode(_pairing.value);
       final String? owner = status['owner'];
+      final String? team = status['team'];
       final canPair = owner == null &&
           !bind.isDisableSettings() &&
           !bind.isDisableAccount();
@@ -428,7 +421,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                     children: [
                       // No AutoSizeText: it cannot tell IntrinsicHeight how high it is.
                       Text(
-                        translate('Owner'),
+                        translate('Access'),
                         style: TextStyle(
                             fontSize: 14, color: textColor?.withOpacity(0.5)),
                         maxLines: 1,
@@ -450,7 +443,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                               !bind.isDisableSettings())
                             InkWell(
                               child: Tooltip(
-                                message: translate('End pairing'),
+                                message: translate('End easy access'),
                                 child: Obx(
                                   () => Icon(
                                     Icons.link_off,
@@ -467,18 +460,27 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             ),
                         ],
                       ).marginOnly(top: 6),
+                      if (team != null)
+                        Text(
+                          '${translate('Team')}: $team',
+                          style: TextStyle(
+                              fontSize: 12, color: textColor?.withOpacity(0.5)),
+                        ).marginOnly(top: 2),
                       if (canPair)
                         InkWell(
-                          onTap: _pairHere,
+                          onTap: () => unlockSecuritySettings(
+                              () => pairThisDeviceDialog(_fetchPairing)),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.link, size: 18, color: MyTheme.accent),
-                              Text(
-                                translate('Pair'),
-                                style: TextStyle(
-                                    fontSize: 14, color: MyTheme.accent),
-                              ).marginOnly(left: 4),
+                              Flexible(
+                                child: Text(
+                                  translate('Grant easy access'),
+                                  style: TextStyle(
+                                      fontSize: 14, color: MyTheme.accent),
+                                ).marginOnly(left: 4),
+                              ),
                             ],
                           ),
                         ).marginOnly(top: 6),

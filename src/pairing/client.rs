@@ -277,7 +277,7 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         (device, new_key, can_sign_in)
     };
     let interface = interface.clone();
-    let ask = move |msgtype: &str, team: &str| interface.msgbox(msgtype, "Pairing", team, "");
+    let ask = move |msgtype: &str, team: &str| interface.msgbox(msgtype, "Easy access", team, "");
     if !user_api::is_signed_in() {
         if can_sign_in {
             ask("pairing-sign-in", "");
@@ -343,7 +343,7 @@ pub fn pair(
     share_with_team: bool,
 ) -> Option<oneshot::Sender<Pairing>> {
     let failed = |interface: &_, error: &str| {
-        Interface::msgbox(interface, "custom-error-pairing", "Pairing", error, "")
+        Interface::msgbox(interface, "custom-error-pairing", "Easy access", error, "")
     };
     let device = {
         let login = interface.get_lch();
@@ -362,7 +362,12 @@ pub fn pair(
         match run(interface.clone(), &device, share_with_team, answer).await {
             Ok(()) => {
                 interface.get_lch().write().unwrap().pairing.accepted_key = None;
-                interface.msgbox("custom-nocancel-success", "Pairing", "pairing_done_tip", "");
+                interface.msgbox(
+                    "custom-nocancel-success",
+                    "Easy access",
+                    "pairing_done_tip",
+                    "",
+                );
             }
             Err(error) => {
                 log::error!("Failed to pair {}: {error}", device.id);

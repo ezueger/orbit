@@ -6,6 +6,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/models/user_model.dart';
 import 'package:get/get.dart';
 
 /// Asks whether to end the pairing of this device, and does it.
@@ -17,56 +18,71 @@ void endPairingDialog(VoidCallback onEnded) {
   });
 }
 
-/// Asks whether to pair the device this program runs on with the account that is signed in, and
-/// does it.
+/// Grants an account easy access to the device this program runs on, after a yes. Whoever is not
+/// signed in signs in for this step only: the device may be somebody else's, and an account that
+/// stays there opens other devices.
 Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
+  final userModel = gFFI.userModel;
+  Future<bool> signIn() async {
+    await UserModel.beginTemporarySignIn();
+    return await loginDialog() == true;
+  }
+
+  try {
+    if (!userModel.isLogin && !await signIn()) return;
+    var start = jsonDecode(await _askServer('pair-here-start'));
+    if (start['code'] == 'unauthenticated') {
+      // Not signed in any more.
+      if (!await signIn()) return;
+      start = jsonDecode(await _askServer('pair-here-start'));
+    }
+    if (start['error'] != null) {
+      _showPairingError(start['error']);
+      return;
+    }
+    final answer =
+        await _askToPairThisDevice(start['renew'] == true, start['team'] ?? '');
+    if (answer == null) return;
+    final error = await _askServer(answer);
+    onPaired();
+    if (error.isEmpty) {
+      showToast(translate('pairing_done_tip'));
+    } else {
+      _showPairingError(error);
+    }
+  } finally {
+    await userModel.endTemporarySignIn();
+  }
+}
+
+Future<String> _askServer(String key) async {
   final dialogManager = gFFI.dialogManager;
   const waiting = 'pairing-here-waiting';
-  Future<String> ask(String key) async {
-    dialogManager.showLoading('Waiting', tag: waiting, showCancel: false);
-    try {
-      return await bind.mainGetCommon(key: key);
-    } finally {
-      dialogManager.dismissByTag(waiting);
-    }
+  dialogManager.showLoading('Waiting', tag: waiting, showCancel: false);
+  try {
+    return await bind.mainGetCommon(key: key);
+  } finally {
+    dialogManager.dismissByTag(waiting);
   }
+}
 
-  failed(String error) =>
-      dialogManager.show((setState, close, context) => CustomAlertDialog(
-            title: null,
-            content: msgboxContent('custom-error', 'Pairing', error),
-            actions: [dialogButton('OK', onPressed: close)],
-            onSubmit: close,
-            onCancel: close,
-          ));
+void _showPairingError(String error) {
+  gFFI.dialogManager.show((setState, close, context) => CustomAlertDialog(
+        title: null,
+        content: msgboxContent('custom-error', 'Easy access', error),
+        actions: [dialogButton('OK', onPressed: close)],
+        onSubmit: close,
+        onCancel: close,
+      ));
+}
 
-  var start = jsonDecode(await ask('pair-here-start'));
-  if (start['code'] == 'unauthenticated') {
-    // Not signed in, or not any more.
-    if (await loginDialog() != true) return;
-    start = jsonDecode(await ask('pair-here-start'));
-  }
-  if (start['error'] != null) {
-    failed(start['error']);
-    return;
-  }
-  final renew = start['renew'] == true;
-  final String team = renew ? '' : start['team'] ?? '';
+/// What to ask the server for, null for a no.
+Future<String?> _askToPairThisDevice(bool renew, String team) {
+  final canShare = !renew && team.isNotEmpty;
   final shareWithTeam = true.obs;
-
-  dialogManager.show((setState, close, context) {
-    pair() async {
-      close();
-      final error = await ask(team.isNotEmpty && shareWithTeam.value
-          ? 'pair-here-and-share'
-          : 'pair-here');
-      onPaired();
-      if (error.isEmpty) {
-        showToast(translate('pairing_done_tip'));
-      } else {
-        failed(error);
-      }
-    }
+  return gFFI.dialogManager.show<String>((setState, close, context) {
+    pair() => close(
+        canShare && shareWithTeam.value ? 'pair-here-and-share' : 'pair-here');
 
     return CustomAlertDialog(
       title: null,
@@ -74,11 +90,11 @@ Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          msgboxContent('pairing-offer', 'Pairing',
+          msgboxContent('pairing-offer', 'Easy access',
               renew ? 'pairing_renew_tip' : 'pairing_here_tip'),
           Text('${translate('Account')}: ${gFFI.userModel.accountLabelWithHandle}')
               .marginOnly(top: 8),
-          if (team.isNotEmpty)
+          if (canShare)
             Obx(() => CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -91,7 +107,7 @@ Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
       ),
       actions: [
         dialogButton('Cancel', onPressed: close, isOutline: true),
-        dialogButton('Pair', onPressed: pair),
+        dialogButton('Grant easy access', onPressed: pair),
       ],
       // Enter does not pair: who becomes the owner is worth a click.
       onCancel: close,
@@ -137,7 +153,7 @@ void showPairingDialog(SessionID sessionId, String type, String team,
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          msgboxContent(type, 'Pairing', text),
+          msgboxContent(type, 'Easy access', text),
           if (offer && team.isNotEmpty)
             Obx(() => CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -164,7 +180,7 @@ void showPairingDialog(SessionID sessionId, String type, String team,
                 dialogButton('OK', onPressed: close)
               else ...[
                 dialogButton('Later', onPressed: close, isOutline: true),
-                dialogButton('Pair', onPressed: pair),
+                dialogButton('Grant easy access', onPressed: pair),
               ],
             ],
       // Enter does not pair: it may have been meant for the remote device.

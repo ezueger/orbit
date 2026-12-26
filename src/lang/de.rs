@@ -859,5 +859,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_here_tip", "Ihrem Konto einfachen Zugriff auf dieses Gerät gewähren? Danach kommen Sie ohne Passwort hinein, und das voreingestellte Passwort dieses Geräts ist dauerhaft aus."),
         ("pairing_confirm_tip", "Eine E-Mail ist zu Ihnen unterwegs. Der einfache Zugriff beginnt, sobald Sie ihn dort bestätigen. Danach werden Sie für dieses Gerät nicht mehr gefragt."),
         ("pairing_ask_owner_tip", "Dieses Gerät gehörte jemand anderem. Der einfache Zugriff beginnt, sobald der bisherige Besitzer zustimmt. Über die Entscheidung bekommen Sie eine E-Mail."),
+        ("pairing_in_session_tip", "Dieses Gerät wird gerade ferngesteuert. Der einfache Zugriff lässt sich hier erst wieder ändern, wenn die Sitzung beendet ist."),
     ].iter().cloned().collect();
 }

@@ -2810,6 +2810,8 @@ pub fn main_get_common(key: String) -> String {
         return ui_interface::start_pairing_here();
     } else if key == "pair-here" || key == "pair-here-and-share" {
         return ui_interface::pair_here(key == "pair-here-and-share");
+    } else if key == "release-pairing" {
+        return ui_interface::release_pairing();
     } else if key == "password-refusal" {
         return ui_interface::get_password_refusal();
     } else {
@@ -2880,10 +2882,6 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
-    if _key == "release-pairing" {
-        ui_interface::release_pairing();
-        return;
-    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {

@@ -47,6 +47,13 @@ enum Question {
     Release,
 }
 
+impl Question {
+    /// Whether it goes on only if nobody controls the device. What the API server decided does.
+    fn is_for_the_user(&self) -> bool {
+        matches!(self, Question::Proof | Question::Request(_))
+    }
+}
+
 // ------------------------------------------------------------------ the main window
 
 /// Asks the API server whether the account that is signed in may pair this device. The answer is
@@ -140,10 +147,7 @@ pub async fn answer(question: &str) -> String {
         Err(anyhow!("Pairing is off"))
     } else {
         match serde_json::from_str(question) {
-            Ok(Question::Proof) => proof().await.map(crate::encode64),
-            Ok(Question::Request(nonce)) => sign_request(&nonce),
-            Ok(Question::Document(document)) => host::apply(&document).map(|()| String::new()),
-            Ok(Question::Release) => host::open_release().map(Option::unwrap_or_default),
+            Ok(question) => answer_question(question).await,
             Err(error) => Err(error.into()),
         }
     };
@@ -151,6 +155,18 @@ pub async fn answer(question: &str) -> String {
         log::warn!("Pairing in the main window: {error}");
     }
     serde_json::to_string(&answer.map_err(|error| error.to_string())).unwrap_or_default()
+}
+
+async fn answer_question(question: Question) -> ResultType<String> {
+    if question.is_for_the_user() {
+        host::ensure_not_controlled()?;
+    }
+    match question {
+        Question::Proof => proof().await.map(crate::encode64),
+        Question::Request(nonce) => sign_request(&nonce),
+        Question::Document(document) => host::apply(&document).map(|()| String::new()),
+        Question::Release => host::open_release().map(Option::unwrap_or_default),
+    }
 }
 
 fn sign_request(nonce: &str) -> ResultType<String> {
@@ -243,5 +259,13 @@ mod tests {
             assert_eq!(serde_json::to_string(&question).unwrap(), text);
             assert_eq!(serde_json::from_str::<Question>(text).unwrap(), question);
         }
+    }
+
+    #[test]
+    fn only_what_the_server_decided_goes_on_during_a_session() {
+        assert!(Question::Proof.is_for_the_user());
+        assert!(Question::Request("n".to_owned()).is_for_the_user());
+        assert!(!Question::Document("d".to_owned()).is_for_the_user());
+        assert!(!Question::Release.is_for_the_user());
     }
 }

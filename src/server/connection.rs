@@ -8516,4 +8516,36 @@ mod test {
         assert!(!replaced_by(&conn(3, remote, key(8, "peer")), 2, &mine));
         assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
     }
+
+    #[test]
+    fn whoever_controls_the_device_does_not_change_its_owner() {
+        const ID: i32 = -7;
+        let during = |conn_type| {
+            AUTHED_CONNS.lock().unwrap().push(AuthedConn {
+                conn_id: ID,
+                conn_type,
+                session_key: SessionKey {
+                    peer_id: "peer".to_owned(),
+                    name: "".to_owned(),
+                    session_id: 7,
+                },
+                sender: mpsc::unbounded_channel().0,
+                printer: false,
+            });
+            let results = (
+                crate::pairing::host::ensure_not_controlled(),
+                crate::pairing::host::release(),
+            );
+            AUTHED_CONNS.lock().unwrap().retain(|c| c.conn_id != ID);
+            results
+        };
+
+        let (pair, release) = during(AuthConnType::Remote);
+        assert_eq!(pair.unwrap_err().to_string(), "pairing_in_session_tip");
+        assert_eq!(release.unwrap_err().to_string(), "pairing_in_session_tip");
+
+        // It shows nobody the main window.
+        let (pair, release) = during(AuthConnType::FileTransfer);
+        assert!(pair.is_ok() && release.is_ok());
+    }
 }

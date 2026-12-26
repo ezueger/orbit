@@ -13,8 +13,9 @@ import 'package:get/get.dart';
 void endPairingDialog(VoidCallback onEnded) {
   CommonConfirmDialog(gFFI.dialogManager, translate('pairing_end_tip'),
       () async {
-    await bind.mainSetCommon(key: 'release-pairing', value: '');
+    final refusal = await bind.mainGetCommon(key: 'release-pairing');
     onEnded();
+    if (refusal.isNotEmpty) _showPairingResult('custom-error', refusal);
   });
 }
 

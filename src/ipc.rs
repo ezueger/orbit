@@ -1091,10 +1091,17 @@ async fn handle(data: Data, stream: &mut Connection) {
                     allow_err!(stream.send(&Data::Config((name, Some(answer)))).await);
                     return;
                 } else if name == "pairing" {
-                    // The only change from outside: nobody owns this device any more.
-                    crate::pairing::host::release();
-                    let status = crate::pairing::host::status();
-                    allow_err!(stream.send(&Data::Config((name.clone(), status))).await);
+                    // The only change from outside: nobody owns this device any more. The answer
+                    // says why not, and nothing if it is done.
+                    let refusal = match crate::pairing::host::release() {
+                        Ok(()) => String::new(),
+                        Err(error) => {
+                            log::warn!("The pairing was not ended: {error}");
+                            updated = false;
+                            error.to_string()
+                        }
+                    };
+                    allow_err!(stream.send(&Data::Config((name.clone(), Some(refusal)))).await);
                 } else if name == "salt" {
                     let affected =
                         Config::get_local_permanent_password_storage_and_salt().1 != value;
@@ -1898,8 +1905,11 @@ pub async fn release_pairing() -> ResultType<()> {
     let request = Data::Config(("pairing".to_owned(), Some("released".to_owned())));
     c.send(&request).await?;
     // Whoever asks for the status next gets the new one.
-    c.next_timeout(TIMEOUT_MS).await?;
-    Ok(())
+    match c.next_timeout(TIMEOUT_MS).await? {
+        Some(Data::Config((_, Some(refusal)))) if refusal.is_empty() => Ok(()),
+        Some(Data::Config((_, Some(refusal)))) => bail!(refusal),
+        _ => bail!("No answer about this device"),
+    }
 }
 
 pub fn update_temporary_password() -> ResultType<()> {

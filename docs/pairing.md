@@ -142,13 +142,15 @@ open other devices from a computer that may be somebody else's. The same goes fo
 - If the pairing was just ended here, `pair/start` carries the `release1` for it in `release`. The server
   would otherwise not know before the next heartbeat.
 
-While another computer controls the device its main window does not take input, unless the device allows
-remote changes of its configuration.
+While another computer controls the device nobody grants or ends easy access in its main window, not even the
+user in front of it: the process that holds the key refuses both, and nothing tells the two apart there. A
+session without control, such as a file transfer, does not count. What the API server decides still arrives, and
+the pairing from a session (above) stays possible.
 
 ## Release
 
 The main window shows whom the device belongs to and the team it is shared with. The server can release a device; the device learns it
-with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing: the device refuses every grant at once and sends
+with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing, unless the device is being controlled: the device refuses every grant at once and sends
 `release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
 that state, from a session that began with a permanent password or at the device.
 

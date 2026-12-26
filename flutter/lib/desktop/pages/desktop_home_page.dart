@@ -406,6 +406,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final canPair = owner == null &&
           !bind.isDisableSettings() &&
           !bind.isDisableAccount();
+      final canRelease =
+          status['can_release'] == true && !bind.isDisableSettings();
+      // Whoever controls the device could click here too. The service refuses it as well.
+      final controlled = stateGlobal.videoConnCount.value > 0;
+      final pairColor =
+          controlled ? textColor?.withOpacity(0.5) : MyTheme.accent;
       return Container(
         margin: const EdgeInsets.only(left: 20.0, right: 16, bottom: 13),
         child: IntrinsicHeight(
@@ -439,23 +445,24 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                   TextStyle(fontSize: owner != null ? 15 : 12),
                             ),
                           ),
-                          if (status['can_release'] == true &&
-                              !bind.isDisableSettings())
+                          if (canRelease)
                             InkWell(
                               child: Tooltip(
                                 message: translate('End easy access'),
                                 child: Obx(
                                   () => Icon(
                                     Icons.link_off,
-                                    color: endHover.value
+                                    color: endHover.value && !controlled
                                         ? textColor
                                         : Color(0xFFDDDDDD),
                                     size: 22,
                                   ).marginOnly(right: 8),
                                 ),
                               ),
-                              onTap: () => unlockSecuritySettings(
-                                  () => endPairingDialog(_fetchPairing)),
+                              onTap: controlled
+                                  ? null
+                                  : () => unlockSecuritySettings(
+                                      () => endPairingDialog(_fetchPairing)),
                               onHover: (value) => endHover.value = value,
                             ),
                         ],
@@ -468,21 +475,29 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         ).marginOnly(top: 2),
                       if (canPair)
                         InkWell(
-                          onTap: () => unlockSecuritySettings(
-                              () => pairThisDeviceDialog(_fetchPairing)),
+                          onTap: controlled
+                              ? null
+                              : () => unlockSecuritySettings(
+                                  () => pairThisDeviceDialog(_fetchPairing)),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.link, size: 18, color: MyTheme.accent),
+                              Icon(Icons.link, size: 18, color: pairColor),
                               Flexible(
                                 child: Text(
                                   translate('Grant easy access'),
-                                  style: TextStyle(
-                                      fontSize: 14, color: MyTheme.accent),
+                                  style:
+                                      TextStyle(fontSize: 14, color: pairColor),
                                 ).marginOnly(left: 4),
                               ),
                             ],
                           ),
+                        ).marginOnly(top: 6),
+                      if (controlled && (canPair || canRelease))
+                        Text(
+                          translate('pairing_in_session_tip'),
+                          style: TextStyle(
+                              fontSize: 12, color: textColor?.withOpacity(0.5)),
                         ).marginOnly(top: 6),
                     ],
                   ),

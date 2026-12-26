@@ -268,15 +268,33 @@ pub fn apply(document: &str) -> ResultType<()> {
     Ok(())
 }
 
+/// Whoever controls this device clicks in its main window like the user in front of it. So nobody
+/// changes there whom the device belongs to until the session is over. The error is a text for
+/// the main window.
+pub(crate) fn ensure_not_controlled() -> ResultType<()> {
+    use crate::server::{AuthConnType, AUTHED_CONNS};
+    let controlled = AUTHED_CONNS
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|connection| connection.conn_type == AuthConnType::Remote);
+    if controlled {
+        bail!("pairing_in_session_tip");
+    }
+    Ok(())
+}
+
 /// Ends the pairing here, without asking the server.
-pub fn release() {
+pub fn release() -> ResultType<()> {
+    ensure_not_controlled()?;
     let mut host = host();
     if !host.state.can_release() {
-        return;
+        return Ok(());
     }
     log::info!("The pairing of this device was ended on the device");
     let ending = host.change(State::release);
     host.end(ending);
+    Ok(())
 }
 
 pub fn is_paired() -> bool {

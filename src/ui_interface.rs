@@ -719,11 +719,16 @@ pub fn pair_here(_share_with_team: bool) -> String {
     crate::pairing::local::complete(_share_with_team)
 }
 
-pub fn release_pairing() {
+/// Ends the pairing of this device. Says why not, and nothing if it is done.
+pub fn release_pairing() -> String {
+    #[cfg(target_os = "ios")]
+    return String::new();
     #[cfg(target_os = "android")]
-    crate::pairing::host::release();
+    let result = crate::pairing::host::release();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    allow_err!(ipc::release_pairing());
+    let result = ipc::release_pairing();
+    #[cfg(not(target_os = "ios"))]
+    result.err().map(|e| e.to_string()).unwrap_or_default()
 }
 
 #[inline]

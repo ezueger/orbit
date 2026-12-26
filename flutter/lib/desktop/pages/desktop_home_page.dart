@@ -402,6 +402,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final status = jsonDecode(_pairing.value);
       final String? owner = status['owner'];
       final String? team = status['team'];
+      final String? name = status['name'];
       final canPair = owner == null &&
           !bind.isDisableSettings() &&
           !bind.isDisableAccount();
@@ -456,9 +457,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                 : 'pairing_none_tip'),
                         style: TextStyle(fontSize: owner != null ? 15 : 12),
                       ).marginOnly(top: 6),
-                      if (team != null)
+                      for (final line in [
+                        if (team != null) '${translate('Team')}: $team',
+                        if (name != null) '${translate('Name')}: $name',
+                      ])
                         Text(
-                          '${translate('Team')}: $team',
+                          line,
                           style: TextStyle(
                               fontSize: 12, color: textColor?.withOpacity(0.5)),
                         ).marginOnly(top: 2),

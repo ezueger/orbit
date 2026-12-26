@@ -46,6 +46,7 @@ import 'input_model.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
+import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/generated_bridge.dart'
     if (dart.library.html) 'package:flutter_hbb/web/bridge.dart';
 import 'package:flutter_hbb/native/custom_cursor.dart'
@@ -1372,6 +1373,8 @@ class FfiModel with ChangeNotifier {
 
     // Recent peer is updated by handle_peer_info(ui_session_interface.rs) --> handle_peer_info(client.rs) --> save_config(client.rs)
     bind.mainLoadRecentPeers();
+    // The name of the device may have come with the connection.
+    DesktopTab.refreshLabels();
 
     parent.target?.dialogManager.dismissAll();
     _pi.version = evt['version'];

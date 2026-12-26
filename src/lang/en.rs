@@ -309,5 +309,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_confirm_tip", "An email is on its way to you. Easy access begins as soon as you confirm it there. You are asked only once for each device."),
         ("pairing_ask_owner_tip", "This device belonged to somebody else. Easy access begins as soon as the previous owner agrees. You will get an email about the decision."),
         ("pairing_in_session_tip", "This device is being controlled right now. Easy access can be changed here again when that session is over."),
+        ("pairing_name_tip", "You and everybody with access recognize the device by this name."),
     ].iter().cloned().collect();
 }

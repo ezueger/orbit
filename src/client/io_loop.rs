@@ -1736,8 +1736,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     .handle_hash(&password, hash, &mut self.trusted_device, peer)
                     .await;
             }
-            Answer::Pair { share_with_team } => {
-                self.pairing = pair(&self.handler, &self.trusted_device, share_with_team);
+            Answer::Pair(choice) => {
+                self.pairing = pair(&self.handler, &self.trusted_device, choice);
             }
             Answer::DoNotAskAgain => do_not_ask_again(&self.handler),
         }

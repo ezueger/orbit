@@ -860,5 +860,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_confirm_tip", "Eine E-Mail ist zu Ihnen unterwegs. Der einfache Zugriff beginnt, sobald Sie ihn dort bestätigen. Danach werden Sie für dieses Gerät nicht mehr gefragt."),
         ("pairing_ask_owner_tip", "Dieses Gerät gehörte jemand anderem. Der einfache Zugriff beginnt, sobald der bisherige Besitzer zustimmt. Über die Entscheidung bekommen Sie eine E-Mail."),
         ("pairing_in_session_tip", "Dieses Gerät wird gerade ferngesteuert. Der einfache Zugriff lässt sich hier erst wieder ändern, wenn die Sitzung beendet ist."),
+        ("pairing_name_tip", "An diesem Namen erkennen Sie und alle mit Zugriff das Gerät."),
     ].iter().cloned().collect();
 }

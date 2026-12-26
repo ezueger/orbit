@@ -5,6 +5,7 @@ pub mod client;
 pub mod host;
 #[cfg(not(target_os = "ios"))]
 pub mod local;
+pub mod names;
 
 use base::pairing::ServerKeys;
 use hbb_common::config;

@@ -1439,9 +1439,12 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     pub fn answer_pairing(&self, answer: &str) {
-        match crate::pairing::client::Answer::parse(answer) {
-            Some(answer) => self.send(Data::Pairing(answer)),
-            None => log::error!("Unknown answer about a pairing: {answer}"),
+        match serde_json::from_str::<crate::pairing::client::Answer>(answer) {
+            Ok(answer) => {
+                answer.keep_name(&mut self.lc.write().unwrap());
+                self.send(Data::Pairing(answer));
+            }
+            Err(error) => log::error!("Unknown answer about a pairing: {error}"),
         }
     }
 

@@ -310,6 +310,7 @@ pub fn status() -> Option<String> {
     let status = json!({
         "owner": host.state.owner().map(|owner| &owner.name),
         "team": host.state.owner().and_then(|owner| owner.team.as_ref()),
+        "name": host.state.name(),
         "can_release": host.state.can_release(),
         "refuses_grants": host.state.refuses_grants(),
     });

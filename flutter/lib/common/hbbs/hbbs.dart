@@ -98,7 +98,8 @@ class PeerPayload {
       'loginName': p.user_name,
       "username": p.info['username'] ?? '',
       "platform": _platform(p.info['os']),
-      "hostname": p.info['device_name'],
+      "hostname": p.info['hostname'] ?? p.info['device_name'],
+      "alias": p.info['name'],
       "device_group_name": p.device_group_name,
       "note": p.note,
     });

@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
+import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/user_model.dart';
 import 'package:get/get.dart';
@@ -41,10 +43,11 @@ Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
       _showPairingResult('custom-error', start['error']);
       return;
     }
-    final answer =
-        await _askToPairThisDevice(start['renew'] == true, start['team'] ?? '');
-    if (answer == null) return;
-    final result = jsonDecode(await _askServer(answer));
+    final choice = await _askToPairThisDevice(
+        start['renew'] == true, start['team'] ?? '', start['name'] ?? '');
+    if (choice == null) return;
+    final result =
+        jsonDecode(await _askServer('pair-here:${jsonEncode(choice)}'));
     onPaired();
     if (result['error'] != null) {
       _showPairingResult('custom-error', result['error']);
@@ -80,14 +83,62 @@ void _showPairingResult(String type, String text) {
       ));
 }
 
-/// What to ask the server for, null for a no.
-Future<String?> _askToPairThisDevice(bool renew, String team) {
-  final canShare = !renew && team.isNotEmpty;
+/// How a device is to be paired: its name, which nobody gets around, and whether the team of the
+/// account may open it too. A device that is only paired again keeps both.
+class _PairingChoice {
+  final bool renew;
+  final String team;
+  final RxString name;
   final shareWithTeam = true.obs;
-  return gFFI.dialogManager.show<String>((setState, close, context) {
-    pair() => close(
-        canShare && shareWithTeam.value ? 'pair-here-and-share' : 'pair-here');
 
+  _PairingChoice(
+      {required this.renew, required this.team, required String name})
+      : name = name.trim().obs;
+
+  bool get _canShare => !renew && team.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'share_with_team': _canShare && shareWithTeam.value,
+        if (!renew) 'name': name.value,
+      };
+
+  List<Widget> fields({required bool autofocus}) => [
+        if (renew && name.isNotEmpty)
+          Text('${translate('Name')}: $name').marginOnly(top: 8),
+        if (!renew)
+          TextFormField(
+            initialValue: name.value,
+            autofocus: autofocus,
+            decoration: InputDecoration(
+                labelText: translate('Name'),
+                helperText: translate('pairing_name_tip'),
+                helperMaxLines: 3),
+            // The server keeps no more of it.
+            inputFormatters: [LengthLimitingTextInputFormatter(100)],
+            onChanged: (value) => name.value = value.trim(),
+          ).workaroundFreezeLinuxMint().marginOnly(top: 8),
+        if (_canShare)
+          Obx(() => CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text('${translate('Share with team')}: $team'),
+                value: shareWithTeam.value,
+                onChanged: (v) => shareWithTeam.value = v ?? false,
+              )),
+      ];
+
+  Widget button(VoidCallback pair) => Obx(() => dialogButton(
+      'Grant easy access',
+      // `Obx` has to read the name in any case.
+      onPressed: name.isNotEmpty || renew ? pair : null));
+}
+
+/// How to pair this device, null for a no.
+Future<_PairingChoice?> _askToPairThisDevice(
+    bool renew, String team, String name) {
+  final choice = _PairingChoice(renew: renew, team: team, name: name);
+  return gFFI.dialogManager.show<_PairingChoice>((setState, close, context) {
     return CustomAlertDialog(
       title: null,
       content: Column(
@@ -98,20 +149,12 @@ Future<String?> _askToPairThisDevice(bool renew, String team) {
               renew ? 'pairing_renew_tip' : 'pairing_here_tip'),
           Text('${translate('Account')}: ${gFFI.userModel.accountLabelWithHandle}')
               .marginOnly(top: 8),
-          if (canShare)
-            Obx(() => CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text('${translate('Share with team')}: $team'),
-                  value: shareWithTeam.value,
-                  onChanged: (v) => shareWithTeam.value = v ?? false,
-                )),
+          ...choice.fields(autofocus: true),
         ],
       ),
       actions: [
         dialogButton('Cancel', onPressed: close, isOutline: true),
-        dialogButton('Grant easy access', onPressed: pair),
+        choice.button(() => close(choice)),
       ],
       // Enter does not pair: who becomes the owner is worth a click.
       onCancel: close,
@@ -119,9 +162,9 @@ Future<String?> _askToPairThisDevice(bool renew, String team) {
   });
 }
 
-/// Asks what a session wants to know about the pairing of the device at the other end. [team] is
-/// the team of the user, empty without one.
-void showPairingDialog(SessionID sessionId, String type, String team,
+/// Asks what a session wants to know about the pairing of the device at the other end. [offered] is
+/// JSON with the team of the user and the name to begin with, empty if nothing can be paired.
+void showPairingDialog(SessionID sessionId, String type, String offered,
     OverlayDialogManager dialogManager) {
   final keyChanged = type == 'pairing-key-changed';
   final offer = type == 'pairing-offer';
@@ -133,23 +176,21 @@ void showPairingDialog(SessionID sessionId, String type, String team,
           : signIn
               ? 'pairing_sign_in_tip'
               : 'pairing_renew_tip';
-  final shareWithTeam = true.obs;
+  final details = offered.isEmpty ? {} : jsonDecode(offered);
+  final choice = _PairingChoice(
+      renew: !offer, team: details['team'] ?? '', name: details['name'] ?? '');
 
   dialogManager.show(tag: '$sessionId-$type', (setState, close, context) {
-    answer(String value) {
+    Future<void> answer(dynamic value) async {
       close();
-      unawaited(bind.sessionSetCommon(
-          sessionId: sessionId, key: 'pairing', value: value));
+      await bind.sessionSetCommon(
+          sessionId: sessionId, key: 'pairing', value: jsonEncode(value));
     }
 
     disconnect() {
       close();
       closeConnection();
     }
-
-    pair() => answer(offer && team.isNotEmpty && shareWithTeam.value
-        ? 'pair-and-share'
-        : 'pair');
 
     return CustomAlertDialog(
       title: null,
@@ -158,15 +199,8 @@ void showPairingDialog(SessionID sessionId, String type, String team,
         mainAxisSize: MainAxisSize.min,
         children: [
           msgboxContent(type, 'Easy access', text),
-          if (offer && team.isNotEmpty)
-            Obx(() => CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text('${translate('Share with team')}: $team'),
-                  value: shareWithTeam.value,
-                  onChanged: (v) => shareWithTeam.value = v ?? false,
-                )),
+          // What is being typed is meant for the remote device until the user clicks here.
+          if (!keyChanged && !signIn) ...choice.fields(autofocus: false),
         ],
       ),
       actions: keyChanged
@@ -184,7 +218,10 @@ void showPairingDialog(SessionID sessionId, String type, String team,
                 dialogButton('OK', onPressed: close)
               else ...[
                 dialogButton('Later', onPressed: close, isOutline: true),
-                dialogButton('Grant easy access', onPressed: pair),
+                choice.button(() async {
+                  await answer({'pair': choice});
+                  DesktopTab.refreshLabels();
+                }),
               ],
             ],
       // Enter does not pair: it may have been meant for the remote device.

@@ -2808,8 +2808,8 @@ pub fn main_get_common(key: String) -> String {
         return ui_interface::get_pairing().unwrap_or_default();
     } else if key == "pair-here-start" {
         return ui_interface::start_pairing_here();
-    } else if key == "pair-here" || key == "pair-here-and-share" {
-        return ui_interface::pair_here(key == "pair-here-and-share");
+    } else if let Some(choice) = key.strip_prefix("pair-here:") {
+        return ui_interface::pair_here(choice);
     } else if key == "release-pairing" {
         return ui_interface::release_pairing();
     } else if key == "password-refusal" {

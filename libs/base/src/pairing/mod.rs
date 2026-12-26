@@ -47,7 +47,7 @@ fn to_base64(bytes: impl AsRef<[u8]>) -> String {
 
 /// Names are chosen by their account and shown on the device next to words of its own, so they
 /// must not be able to rearrange what stands around them.
-fn display_name(name: &str) -> String {
+pub fn display_name(name: &str) -> String {
     const MAX_CHARS: usize = 100;
     let reorders = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     name.chars()

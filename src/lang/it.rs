@@ -860,5 +860,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_confirm_tip", ""),
         ("pairing_ask_owner_tip", ""),
         ("pairing_in_session_tip", ""),
+        ("pairing_name_tip", ""),
    ].iter().cloned().collect();
 }

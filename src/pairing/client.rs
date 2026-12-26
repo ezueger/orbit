@@ -1,6 +1,7 @@
 //! The side that controls: it gets in with a grant of the API server instead of a password, and
 //! offers to pair the device at the other end.
 
+use super::names;
 use crate::{
     client::{Data, Interface, LoginConfigHandler},
     hbbs_http::user_api,
@@ -51,6 +52,8 @@ pub struct Peer {
     pub signed_id_pk: Vec<u8>,
     /// Goes out with the next login.
     pub grant: String,
+    /// What the API server calls it.
+    pub name: String,
     /// The key the user went on with although the API server knows the device with another one.
     accepted_key: Option<Vec<u8>>,
     /// When the API server did not answer.
@@ -173,6 +176,7 @@ fn parse_answer<T: DeserializeOwned>(status: u16, answer: &str) -> ResultType<T>
 #[derive(Deserialize)]
 struct Connect {
     grant: String,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -181,6 +185,8 @@ pub(super) struct Start {
     pub(super) nonce: String,
     /// The team the device can be shared with.
     pub(super) team: Option<String>,
+    /// What a device that belongs to somebody is called.
+    pub(super) name: Option<String>,
     /// Who still has to agree to what this account asked for before.
     pub(super) pending: Option<String>,
 }
@@ -228,12 +234,13 @@ pub(super) async fn start(device: &Device, release: Option<String>) -> ResultTyp
 }
 
 /// `request` is the answer of the device to `nonce`.
-pub(super) async fn complete(
-    nonce: &str,
-    request: &str,
-    share_with_team: bool,
-) -> ResultType<Outcome> {
-    let body = json!({ "nonce": nonce, "request": request, "share_with_team": share_with_team });
+pub(super) async fn complete(nonce: &str, request: &str, choice: &Choice) -> ResultType<Outcome> {
+    let body = json!({
+        "nonce": nonce,
+        "request": request,
+        "share_with_team": choice.share_with_team,
+        "name": choice.name,
+    });
     call::<Complete>(PATH_COMPLETE, body, COMPLETE_TIMEOUT)
         .await?
         .outcome()
@@ -282,7 +289,9 @@ pub async fn request_access(
     login.write().unwrap().pairing.failed = failed.then(Instant::now);
     match answer {
         Ok(answer) => {
-            login.write().unwrap().pairing.grant = answer.grant;
+            let mut login = login.write().unwrap();
+            login.pairing.grant = answer.grant;
+            login.pairing.name = answer.name.unwrap_or_default();
             Access::Granted
         }
         Err(error) if is_refused_with(&error, "key_changed") => Access::KeyChanged,
@@ -301,7 +310,7 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         return;
     }
     let login = interface.get_lch();
-    let (device, new_key, can_sign_in) = {
+    let (device, new_key, can_sign_in, suggestion) = {
         let mut login = login.write().unwrap();
         let Some(device) = Device::verified(&login, trust) else {
             return;
@@ -314,10 +323,10 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         login.pairing.asked = true;
         let can_sign_in =
             login.pairing.has_auth(Auth::PermanentPassword) && !config::is_disable_account();
-        (device, new_key, can_sign_in)
+        (device, new_key, can_sign_in, names::suggestion(&login))
     };
     let interface = interface.clone();
-    let ask = move |msgtype: &str, team: &str| interface.msgbox(msgtype, "Easy access", team, "");
+    let ask = move |msgtype: &str, text: &str| interface.msgbox(msgtype, "Easy access", text, "");
     if !user_api::is_signed_in() {
         if can_sign_in {
             ask("pairing-sign-in", "");
@@ -330,12 +339,15 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
             Ok(Start {
                 pending: Some(_), ..
             }) => {}
-            Ok(Start { mode, team, .. }) if mode == Mode::Pair || new_key => {
+            Ok(Start {
+                mode, team, name, ..
+            }) if mode == Mode::Pair || new_key => {
                 let msgtype = match mode {
                     Mode::Pair => "pairing-offer",
                     Mode::Renew => "pairing-renew",
                 };
-                ask(msgtype, &team.unwrap_or_default());
+                let name = name.unwrap_or(suggestion);
+                ask(msgtype, &json!({ "team": team, "name": name }).to_string());
             }
             // The device has lost its pairing and gets it back from the server.
             Ok(_) => {}
@@ -348,25 +360,32 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
 }
 
 /// What the user answers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Answer {
     AcceptNewKey,
-    Pair { share_with_team: bool },
+    Pair(Choice),
     DoNotAskAgain,
 }
 
+/// How the user wants a device to be paired.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Choice {
+    share_with_team: bool,
+    /// What to call it. A device that belongs to somebody already keeps its name.
+    name: Option<String>,
+}
+
 impl Answer {
-    pub fn parse(answer: &str) -> Option<Self> {
-        match answer {
-            "accept-new-key" => Some(Self::AcceptNewKey),
-            "pair" => Some(Self::Pair {
-                share_with_team: false,
-            }),
-            "pair-and-share" => Some(Self::Pair {
-                share_with_team: true,
-            }),
-            "do-not-ask-again" => Some(Self::DoNotAskAgain),
-            _ => None,
+    /// The device goes by the name here from now on, also if the pairing comes to nothing.
+    pub fn keep_name(&self, login: &mut LoginConfigHandler) {
+        if let Self::Pair(Choice {
+            name: Some(name), ..
+        }) = self
+        {
+            let mut config = login.load_config();
+            names::give(&mut config.options, name);
+            login.save_config(config);
         }
     }
 }
@@ -384,7 +403,7 @@ pub fn do_not_ask_again(interface: &impl Interface) {
 pub fn pair(
     interface: &impl Interface,
     trust: &Session,
-    share_with_team: bool,
+    choice: Choice,
 ) -> Option<oneshot::Sender<Pairing>> {
     let failed = |interface: &_, error: &str| {
         Interface::msgbox(interface, "custom-error-pairing", "Easy access", error, "")
@@ -403,7 +422,7 @@ pub fn pair(
     let (sender, answer) = oneshot::channel();
     let interface = interface.clone();
     tokio::spawn(async move {
-        match run(interface.clone(), &device, share_with_team, answer).await {
+        match run(interface.clone(), &device, &choice, answer).await {
             Ok(Some(pending)) => {
                 interface.msgbox("custom-nocancel-info", "Easy access", pending, "");
             }
@@ -429,7 +448,7 @@ pub fn pair(
 async fn run(
     interface: impl Interface,
     device: &Device,
-    share_with_team: bool,
+    choice: &Choice,
     answer: oneshot::Receiver<Pairing>,
 ) -> ResultType<Option<&'static str>> {
     use message_proto::pairing::Union;
@@ -443,7 +462,7 @@ async fn run(
         Some(Union::Error(error)) => bail!("The remote device refused: {error}"),
         _ => bail!("Unexpected answer from the remote device"),
     };
-    match complete(&nonce, &request, share_with_team).await? {
+    match complete(&nonce, &request, choice).await? {
         Outcome::Paired(document) => {
             send(&interface, Union::Document(document));
             Ok(None)
@@ -496,14 +515,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(start.mode, Mode::Renew);
-        assert!(start.team.is_none() && start.pending.is_none());
-        assert_eq!(
-            Answer::parse("pair-and-share"),
-            Some(Answer::Pair {
-                share_with_team: true
+        assert!(start.team.is_none() && start.name.is_none() && start.pending.is_none());
+        let connect: Connect = parse_answer(200, r#"{"grant":"g","via":"team"}"#).unwrap();
+        assert!(connect.name.is_none());
+    }
+
+    #[test]
+    fn the_answer_of_the_user_has_one_spelling() {
+        let pair = |share_with_team, name: Option<&str>| {
+            Answer::Pair(Choice {
+                share_with_team,
+                name: name.map(str::to_owned),
             })
-        );
-        assert_eq!(Answer::parse("yes"), None);
+        };
+        for (text, answer) in [
+            (r#""accept-new-key""#, Answer::AcceptNewKey),
+            (r#""do-not-ask-again""#, Answer::DoNotAskAgain),
+            (
+                r#"{"pair":{"share_with_team":true,"name":"Left \"1\""}}"#,
+                pair(true, Some("Left \"1\"")),
+            ),
+            (r#"{"pair":{"share_with_team":false}}"#, pair(false, None)),
+        ] {
+            assert_eq!(serde_json::from_str::<Answer>(text).unwrap(), answer);
+        }
+        assert!(serde_json::from_str::<Answer>("pair").is_err());
     }
 
     #[test]

@@ -284,6 +284,18 @@ class DesktopTab extends StatefulWidget {
     return RxString(getDesktopTabLabel(peerId, alias));
   }
 
+  /// For a new name of a device: the labels are read when the tabs are built, the title of the
+  /// window when a tab is selected.
+  static void refreshLabels() {
+    if (!isDesktop || !Get.isRegistered<DesktopTabController>()) return;
+    final state = Get.find<DesktopTabController>().state;
+    state.refresh();
+    if (kWindowId != null && state.value.tabs.isNotEmpty) {
+      WindowController.fromWindowId(kWindowId!)
+          .setTitle(getWindowNameWithId(state.value.selectedTabInfo.key));
+    }
+  }
+
   @override
   State<DesktopTab> createState() {
     return _DesktopTabState();

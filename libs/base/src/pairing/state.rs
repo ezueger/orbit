@@ -63,6 +63,8 @@ pub struct State {
     seq: u64,
     status: Status,
     owner: Option<Owner>,
+    /// What the owner calls this device, for display.
+    name: Option<String>,
     /// The password this build came with is off. Nothing turns it on again.
     preset_password_off: bool,
     /// The last document named another key: the server knows this id with an earlier or another
@@ -83,6 +85,7 @@ struct Pairing {
     seq: u64,
     state: PairingState,
     owner: Option<Owner>,
+    name: Option<String>,
     req: Option<String>,
 }
 
@@ -124,6 +127,10 @@ impl State {
 
     pub fn owner(&self) -> Option<&Owner> {
         self.owner.as_ref()
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     pub fn is_paired(&self) -> bool {
@@ -192,6 +199,10 @@ impl State {
             PairingState::Paired => Status::Paired,
             _ => Status::Released,
         };
+        self.name = pairing
+            .name
+            .map(|name| display_name(&name))
+            .filter(|name| owner.is_some() && !name.is_empty());
         self.owner = owner;
         // Also when this device no longer knew about its release.
         self.refuses_grants = pairing.state == PairingState::ReleasedAtDevice;
@@ -208,6 +219,7 @@ impl State {
     pub fn release(&mut self) -> Ending {
         self.status = Status::Released;
         self.owner = None;
+        self.name = None;
         self.refuses_grants = true;
         self.release_open = true;
         self.requests.clear();
@@ -389,6 +401,28 @@ mod tests {
             assert_eq!(setup.apply(&pairing).unwrap(), None, "{}", seq);
             assert_eq!(setup.state.owner().unwrap().team.as_deref(), shown);
         }
+    }
+
+    #[test]
+    fn the_name_lasts_as_long_as_the_owner() {
+        let mut setup = Setup::new();
+        for (seq, state, name, shown) in [
+            // A server that does not name devices.
+            (1, "paired", Value::Null, None),
+            (2, "paired", json!("Left\n"), Some("Left")),
+            (3, "paired", json!("Right"), Some("Right")),
+            (4, "released", json!("Right"), None),
+            (5, "paired", json!(" "), None),
+            (6, "paired", json!("Left"), Some("Left")),
+        ] {
+            let owner = (state == "paired").then_some("a");
+            let mut pairing = setup.pairing(seq, state, owner);
+            pairing["name"] = name;
+            setup.apply(&pairing).unwrap();
+            assert_eq!(setup.state.name(), shown, "{}", seq);
+        }
+        setup.state.release();
+        assert_eq!(setup.state.name(), None);
     }
 
     #[test]

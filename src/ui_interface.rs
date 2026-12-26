@@ -711,12 +711,12 @@ pub fn start_pairing_here() -> String {
     crate::pairing::local::start()
 }
 
-/// Pairs this device, after the user's yes. JSON for the main window.
-pub fn pair_here(_share_with_team: bool) -> String {
+/// Pairs this device the way the user chose. JSON for the main window.
+pub fn pair_here(_choice: &str) -> String {
     #[cfg(target_os = "ios")]
     return String::new();
     #[cfg(not(target_os = "ios"))]
-    crate::pairing::local::complete(_share_with_team)
+    crate::pairing::local::complete(_choice)
 }
 
 /// Ends the pairing of this device. Says why not, and nothing if it is done.

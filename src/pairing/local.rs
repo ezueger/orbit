@@ -57,18 +57,21 @@ impl Question {
 // ------------------------------------------------------------------ the main window
 
 /// Asks the API server whether the account that is signed in may pair this device. The answer is
-/// JSON for the main window: `renew` and `team`, or `error` with its `code`.
+/// JSON for the main window: `renew`, `team` and the `name` to begin with, or `error` with its
+/// `code`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn start() -> String {
     if !user_api::is_signed_in() {
         return json!({ "error": "Please sign in", "code": "unauthenticated" }).to_string();
     }
     let answer = match ask_server().await {
-        Ok(client::Start {
-            mode, nonce, team, ..
-        }) => {
-            *NONCE.lock().unwrap() = Some(nonce);
-            json!({ "renew": mode == client::Mode::Renew, "team": team.unwrap_or_default() })
+        Ok(start) => {
+            *NONCE.lock().unwrap() = Some(start.nonce);
+            json!({
+                "renew": start.mode == client::Mode::Renew,
+                "team": start.team.unwrap_or_default(),
+                "name": start.name.unwrap_or_else(crate::hostname),
+            })
         }
         Err(error) => {
             log::info!("This device cannot be paired here: {error}");
@@ -91,10 +94,10 @@ async fn ask_server() -> ResultType<client::Start> {
 }
 
 /// Pairs the device, after the user's yes. The answer is JSON for the main window: `done` if it is
-/// paired now, else `pending` with what the user has to know, or `error`.
+/// paired now, else `pending` with what the user has to know, or `error`. `choice` is JSON as well.
 #[tokio::main(flavor = "current_thread")]
-pub async fn complete(share_with_team: bool) -> String {
-    let answer = match pair(share_with_team).await {
+pub async fn complete(choice: &str) -> String {
+    let answer = match pair(choice).await {
         Ok(None) => json!({ "done": true }),
         Ok(Some(pending)) => json!({ "pending": pending }),
         Err(error) => {
@@ -105,12 +108,13 @@ pub async fn complete(share_with_team: bool) -> String {
     answer.to_string()
 }
 
-async fn pair(share_with_team: bool) -> ResultType<Option<&'static str>> {
+async fn pair(choice: &str) -> ResultType<Option<&'static str>> {
+    let choice: client::Choice = serde_json::from_str(choice)?;
     let Some(nonce) = NONCE.lock().unwrap().take() else {
         bail!("Nothing to pair");
     };
     let request = ask(Question::Request(nonce.clone())).await?;
-    match client::complete(&nonce, &request, share_with_team).await? {
+    match client::complete(&nonce, &request, &choice).await? {
         client::Outcome::Paired(document) => {
             // If this fails, the device gets the document with its next heartbeat.
             ask(Question::Document(document)).await?;

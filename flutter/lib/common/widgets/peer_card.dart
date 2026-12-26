@@ -193,6 +193,9 @@ class _PeerCardState extends State<_PeerCard>
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleSmall,
                         )),
+                        if (peer.alias.isNotEmpty)
+                          Text('(${peer.id})', style: greyStyle)
+                              .marginOnly(left: 5),
                       ]).marginOnly(top: isPortrait ? 0 : 2),
                       Row(
                         children: [
@@ -375,6 +378,16 @@ class _PeerCardState extends State<_PeerCard>
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleSmall,
                         )),
+                        if (peer.alias.isNotEmpty)
+                          Text('(${peer.id})',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.color
+                                          ?.withOpacity(0.6)))
+                              .marginOnly(left: 5),
                       ]).paddingSymmetric(vertical: 8)),
                       checkBoxOrActionMoreLandscape(peer, isTile: false),
                     ],
@@ -1581,7 +1594,7 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
     String loginMethod = ''}) async {
   var password = '';
   bool isSharedPassword = false;
-  if (tab == PeerTabIndex.ab) {
+  if (tab == PeerTabIndex.ab || tab == PeerTabIndex.group) {
     // If recent peer's alias is empty, set it to ab's alias
     // Because the platform is not set, it may not take effect, but it is more important not to display if the connection is not successful
     if (peer.alias.isNotEmpty &&
@@ -1591,6 +1604,8 @@ void connectInPeerTab(BuildContext context, Peer peer, PeerTabIndex tab,
         alias: peer.alias,
       );
     }
+  }
+  if (tab == PeerTabIndex.ab) {
     if (!gFFI.abModel.current.isPersonal()) {
       if (peer.password.isNotEmpty) {
         password = peer.password;

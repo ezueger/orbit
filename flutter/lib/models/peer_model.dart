@@ -88,6 +88,7 @@ class Peer {
       "username": username,
       "hostname": hostname,
       "platform": platform,
+      "alias": alias,
       "login_name": loginName,
       "device_group_name": device_group_name,
     };

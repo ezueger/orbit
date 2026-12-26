@@ -47,7 +47,8 @@ the `signed_id_pk` it sends, and a device takes part only in an encrypted sessio
 
 1. The device sends 32 random bytes with its password challenge (`Hash.grant_nonce`).
 2. The other side, if its user is signed in, calls `POST /api/orbit/connect` with
-   `{"id", "signed_id_pk", "nonce", "accept_new_key"}` and gets `{"grant": "grant1.…"}`.
+   `{"id", "signed_id_pk", "nonce", "accept_new_key"}` and gets `{"grant": "grant1.…", "name"}`. `name` is
+   what the device is called (see "The name").
 3. The grant goes out in `LoginRequest.connection_grant`. If the client knows a password too, it sends
    both, and the device tries the grant first.
 
@@ -81,16 +82,18 @@ itself where it knows that it got in with a grant.
 The device tells in `LoginResponse` how the session began (`session_auth`) and whether it is paired. The
 client offers a pairing in a remote desktop session that began with a permanent password or a grant.
 
-1. `POST /api/orbit/pair/start` with `{"id", "signed_id_pk"}` returns `{"mode", "nonce", "team", "pending"}`.
+1. `POST /api/orbit/pair/start` with `{"id", "signed_id_pk"}` returns
+   `{"mode", "nonce", "team", "name", "pending"}`.
    `mode` is `pair`, or `renew` if the device belongs to somebody already and only its key is new. `team` is
-   the team the device can be shared with, or `null`. `pending` is what an earlier pairing of this account
+   the team the device can be shared with, or `null`. `name` is what the device is called, for `renew` only,
+   else `null`. `pending` is what an earlier pairing of this account
    still waits for (see below), or `null`; the client does not offer the pairing again then.
 2. The client sends the nonce to the device (`Misc.pairing.start`), which answers with `pairreq1`:
    `id`, `uuid`, `nonce`, `auth` and `seq`, the highest running number it has seen. `auth` is
    `permanent_password`, `grant`, `one_time_password` or `approval`, or `local` without a session (see
    below). What each is good for is up to the server; whoever was let in once should not leave as the
    owner.
-3. `POST /api/orbit/pair/complete` with `{"nonce", "request", "share_with_team"}` returns
+3. `POST /api/orbit/pair/complete` with `{"nonce", "request", "share_with_team", "name"}` returns
    `{"pairing": "pairing1.…"}`, which the client passes on (`Misc.pairing.document`), or `{"pending"}`.
 
 The server may want somebody's yes before the device gets an owner. Then it answers with `pending` instead of
@@ -107,6 +110,7 @@ requests it signed (`req`).
 | `seq` | running number, higher with every change of what the document says |
 | `state` | `paired`, `released` or `released_at_device`, which confirms a release on the device |
 | `owner` | `{"ref", "name", "team"}`, `null` when released. `team` is the name of the team the owner shares the device with, `null` without one. Names are for display only |
+| `name` | what the owner calls the device, for display. `null` when released |
 | `req` | the nonce of the last pairing request, or `null` |
 
 The device takes the document from the session or from a heartbeat, whichever comes first:
@@ -124,6 +128,21 @@ The device takes the document from the session or from a heartbeat, whichever co
 The state is in `<app name>_pairing.json` next to the configuration. If the file cannot be read, the preset
 password stays off and the server sends the rest again. On Linux and macOS each profile has its own file.
 Installing a copy that ran without installation takes its file along.
+
+### The name
+
+People recognize their devices by a name, not by the id. Whoever pairs one has to give it a name. The field
+starts with what the device is called here already, or with its host name, and the pairing cannot be confirmed
+while it is empty. A device that is only paired again (`renew`) keeps its name: the client shows it and sends
+none.
+
+- The server keeps up to 100 characters, answers `422` if the name is empty, and takes the host name from a
+  client that sends none.
+- The device gets the name with `pairing1` and shows it in its main window.
+- Every client that connects gets it with the grant and uses it as the name of the device in its lists and
+  window titles (`alias` in the options of the device). A new name replaces the old one, but not one that the
+  user of this client has given the device (`pairing-name` holds what the server said last).
+- In the list of accessible devices it is `info.name`, next to `info.hostname`.
 
 ### At the device
 
@@ -149,7 +168,7 @@ the pairing from a session (above) stays possible.
 
 ## Release
 
-The main window shows whom the device belongs to and the team it is shared with. The server can release a device; the device learns it
+The main window shows whom the device belongs to, the team it is shared with and its name. The server can release a device; the device learns it
 with the next heartbeat. On the device somebody who can unlock the security settings ends the pairing, unless the device is being controlled: the device refuses every grant at once and sends
 `release1` with `{"id", "seq"}` in each heartbeat until a document confirms it. Only a new pairing ends
 that state, from a session that began with a permanent password or at the device.

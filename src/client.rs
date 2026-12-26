@@ -3699,6 +3699,7 @@ impl LoginConfigHandler {
         };
         let mut config = self.load_config();
         config.info = serde;
+        crate::pairing::names::learn(&mut config.options, &self.pairing.name);
         let password = self.password.clone();
         let password0 = config.password.clone();
         let remember = self.remember;

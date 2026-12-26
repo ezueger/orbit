@@ -1069,7 +1069,12 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           final status = jsonDecode(data);
           final owner = status['owner'];
           final team = status['team'];
+          final name = status['name'];
           return _Card(title: 'Easy access', children: [
+            if (name != null)
+              Row(children: [
+                Expanded(child: Text('${translate('Name')}: $name'))
+              ]).marginOnly(left: _kContentHMargin),
             Row(children: [
               Expanded(
                   child: Text(owner != null

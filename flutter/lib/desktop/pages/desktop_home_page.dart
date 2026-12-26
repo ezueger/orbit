@@ -403,6 +403,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final String? owner = status['owner'];
       final String? team = status['team'];
       final String? name = status['name'];
+      final String? awaits = status['awaits'];
       final canPair = owner == null &&
           !bind.isDisableSettings() &&
           !bind.isDisableAccount();
@@ -460,6 +461,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                       for (final line in [
                         if (team != null) '${translate('Team')}: $team',
                         if (name != null) '${translate('Name')}: $name',
+                        if (awaits != null) translate(awaits),
                       ])
                         Text(
                           line,

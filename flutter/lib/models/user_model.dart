@@ -62,7 +62,7 @@ class UserModel {
   /// before, the next start does it.
   Future<void> endTemporarySignIn() async {
     if (!isTemporarySignIn) return;
-    if (isLogin) {
+    if (isLogin || bind.mainGetLocalOption(key: 'access_token') != '') {
       await logOut();
     } else {
       await reset(resetOther: true);
@@ -72,6 +72,7 @@ class UserModel {
   void refreshCurrentUser() async {
     if (bind.isDisableAccount()) return;
     if (isTemporarySignIn) {
+      await _endToken();
       await reset(resetOther: true);
     }
     networkError.value = '';
@@ -193,6 +194,17 @@ class UserModel {
   Future<void> logOut({String? apiServer}) async {
     final tag = gFFI.dialogManager.showLoading(translate('Waiting'));
     try {
+      await _endToken(apiServer: apiServer);
+    } finally {
+      await reset(resetOther: true);
+      gFFI.dialogManager.dismissByTag(tag);
+    }
+  }
+
+  /// Without it the token would stay valid at the server until it runs out.
+  Future<void> _endToken({String? apiServer}) async {
+    if (bind.mainGetLocalOption(key: 'access_token') == '') return;
+    try {
       final url = apiServer ?? await bind.mainGetApiServer();
       final authHeaders = getHttpHeaders();
       authHeaders['Content-Type'] = "application/json";
@@ -206,9 +218,6 @@ class UserModel {
           .timeout(Duration(seconds: 2));
     } catch (e) {
       debugPrint("request /api/logout failed: err=$e");
-    } finally {
-      await reset(resetOther: true);
-      gFFI.dialogManager.dismissByTag(tag);
     }
   }
 

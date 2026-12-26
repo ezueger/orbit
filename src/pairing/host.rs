@@ -10,6 +10,7 @@ use hbb_common::{
     sodiumoxide::{crypto::sign, randombytes::randombytes_into, utils::memcmp},
     ResultType,
 };
+use serde_derive::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -66,11 +67,34 @@ impl PresetPasswordOff {
     pub const ACK: &'static str = "preset-password-off";
 }
 
+/// Who has to agree before the device belongs to somebody.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Awaits {
+    /// The previous owner.
+    Owner,
+    /// Whoever asked for it, by e-mail.
+    #[serde(other)]
+    Confirmation,
+}
+
+impl Awaits {
+    /// The text for the main window.
+    fn tip(self) -> &'static str {
+        match self {
+            Self::Owner => "pairing_awaits_owner_tip",
+            Self::Confirmation => "pairing_awaits_confirmation_tip",
+        }
+    }
+}
+
 struct Host {
     state: State,
     /// The file does not hold the state yet.
     unsaved: bool,
     guest: GuestAccess,
+    /// Whose yes a pairing waits for, as the server said last.
+    awaits: Option<Awaits>,
     /// The connections opened with a grant.
     connections: HashMap<i32, Via>,
     /// Counts the endings, so that no grant from before one is taken after it.
@@ -189,6 +213,7 @@ impl Host {
             }),
             unsaved: false,
             guest: Default::default(),
+            awaits: None,
             connections: Default::default(),
             endings: 0,
         }
@@ -313,6 +338,7 @@ pub fn status() -> Option<String> {
         "name": host.state.name(),
         "can_release": host.state.can_release(),
         "refuses_grants": host.state.refuses_grants(),
+        "awaits": host.awaits.filter(|_| !host.state.is_paired()).map(Awaits::tip),
     });
     Some(status.to_string())
 }
@@ -361,10 +387,11 @@ pub fn heartbeat() -> Option<Value> {
     Some(pairing)
 }
 
-pub fn handle_heartbeat(pairing: Option<Value>, guest: Option<Value>) {
+pub fn handle_heartbeat(pairing: Option<Value>, guest: Option<Value>, pending: Option<Value>) {
     if !super::enabled() {
         return;
     }
+    host().awaits = pending.and_then(|pending| serde_json::from_value(pending).ok());
     let take = |document: Option<Value>, apply: fn(&str) -> ResultType<()>| {
         let Some(document) = document else {
             return;
@@ -475,6 +502,16 @@ impl Drop for Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_waits_for_one_of_two() {
+        let awaits = |pending: Value| serde_json::from_value::<Awaits>(pending).ok();
+        assert_eq!(awaits(json!("owner")), Some(Awaits::Owner));
+        assert_eq!(awaits(json!("confirmation")), Some(Awaits::Confirmation));
+        // Whatever else a server may wait for, it is not the previous owner.
+        assert_eq!(awaits(json!("other")), Some(Awaits::Confirmation));
+        assert_eq!(awaits(json!(null)), None);
+    }
 
     #[test]
     fn the_preset_password_is_recognized() {

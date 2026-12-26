@@ -2,23 +2,12 @@
 //! call it so: people recognize their devices by the name, not by the id.
 
 use base::pairing::display_name;
-use hbb_common::config::PeerConfig;
 use std::collections::HashMap;
 
 /// What a device is called in the lists and window titles of this client.
 const OPTION_ALIAS: &str = "alias";
 /// What the API server called it last.
 const OPTION_NAME: &str = "pairing-name";
-
-/// The name to begin with when the user is asked for one: what the device is called here, or its
-/// host name.
-pub fn suggestion(peer: &PeerConfig) -> String {
-    let alias = peer.options.get(OPTION_ALIAS).map(|alias| alias.trim());
-    display_name(match alias {
-        Some(alias) if !alias.is_empty() => alias,
-        _ => &peer.info.hostname,
-    })
-}
 
 /// Calls the device as the API server does, unless the user has renamed it here.
 pub fn learn(options: &mut HashMap<String, String>, name: &str) {
@@ -34,10 +23,13 @@ pub fn learn(options: &mut HashMap<String, String>, name: &str) {
     options.insert(OPTION_NAME.to_owned(), name);
 }
 
-/// The user of this client has named the device.
-pub fn give(options: &mut HashMap<String, String>, name: &str) {
-    options.remove(OPTION_ALIAS);
-    options.remove(OPTION_NAME);
+/// The user of this client has named the device for everybody. Whoever left it at the host name,
+/// which the question begins with, has not: what the device is called here stays.
+pub fn give(options: &mut HashMap<String, String>, name: &str, hostname: &str) {
+    if display_name(name) != display_name(hostname) {
+        options.remove(OPTION_ALIAS);
+        options.remove(OPTION_NAME);
+    }
     learn(options, name);
 }
 
@@ -60,7 +52,7 @@ mod tests {
         learn(&mut options, "Middle");
         assert_eq!(alias(&options).as_deref(), Some("Mine"));
 
-        give(&mut options, " Ours\n");
+        give(&mut options, " Ours\n", "MEDIA-1");
         assert_eq!(alias(&options).as_deref(), Some("Ours"));
         learn(&mut options, "Theirs");
         assert_eq!(alias(&options).as_deref(), Some("Theirs"));
@@ -72,14 +64,19 @@ mod tests {
     }
 
     #[test]
-    fn the_suggestion_is_the_name_here_or_the_host_name() {
-        let mut peer = PeerConfig::default();
-        assert_eq!(suggestion(&peer), "");
-        peer.info.hostname = "MEDIA-1".to_owned();
-        peer.options.insert(OPTION_ALIAS.to_owned(), " ".to_owned());
-        assert_eq!(suggestion(&peer), "MEDIA-1");
-        peer.options
-            .insert(OPTION_ALIAS.to_owned(), "Left".to_owned());
-        assert_eq!(suggestion(&peer), "Left");
+    fn the_host_name_does_not_replace_a_name_given_here() {
+        let mut options = HashMap::new();
+        let alias = |options: &HashMap<String, String>| options.get(OPTION_ALIAS).cloned();
+        give(&mut options, "MEDIA-1", "MEDIA-1");
+        assert_eq!(alias(&options).as_deref(), Some("MEDIA-1"));
+        learn(&mut options, "Left");
+        give(&mut options, "MEDIA-1", "MEDIA-1");
+        assert_eq!(alias(&options).as_deref(), Some("MEDIA-1"));
+
+        options.insert(OPTION_ALIAS.to_owned(), "Mine".to_owned());
+        give(&mut options, " MEDIA-1 ", "MEDIA-1");
+        assert_eq!(alias(&options).as_deref(), Some("Mine"));
+        give(&mut options, "Right", "MEDIA-1");
+        assert_eq!(alias(&options).as_deref(), Some("Right"));
     }
 }

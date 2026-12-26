@@ -275,6 +275,7 @@ async fn start_hbbs_sync_async() {
                         crate::pairing::host::handle_heartbeat(
                             rsp.remove("pairing"),
                             rsp.remove("guest"),
+                            rsp.remove("pairing_pending"),
                         );
                         if let Some(conns)  = rsp.remove("disconnect") {
                                 if let Ok(conns) = serde_json::from_value::<Vec<i32>>(conns) {

@@ -132,16 +132,16 @@ Installing a copy that ran without installation takes its file along.
 ### The name
 
 People recognize their devices by a name, not by the id. Whoever pairs one has to give it a name. The field
-starts with what the device is called here already, or with its host name, and the pairing cannot be confirmed
-while it is empty. A device that is only paired again (`renew`) keeps its name: the client shows it and sends
-none.
+starts with the host name of the device, and the pairing cannot be confirmed while it is empty. A device that is
+only paired again (`renew`) keeps its name: the client shows it and sends none.
 
 - The server keeps up to 100 characters, answers `422` if the name is empty, and takes the host name from a
   client that sends none.
 - The device gets the name with `pairing1` and shows it in its main window.
 - Every client that connects gets it with the grant and uses it as the name of the device in its lists and
   window titles (`alias` in the options of the device). A new name replaces the old one, but not one that the
-  user of this client has given the device (`pairing-name` holds what the server said last).
+  user of this client has given the device (`pairing-name` holds what the server said last). Whoever pairs the
+  device under another name than its host name has named it here too.
 - In the list of accessible devices it is `info.name`, next to `info.hostname`.
 
 ### At the device
@@ -149,9 +149,10 @@ none.
 A device that belongs to nobody offers the pairing in its main window. Whoever can unlock the security
 settings and has an account pairs it with the same two calls, without a session. Somebody who is not signed in
 signs in for this one step, and the client signs out again whatever comes of it (`temporary-sign-in` in the
-local options, which the next start obeys if the program ends before). An account that stays signed in would
-open other devices from a computer that may be somebody else's. The same goes for the browser: the client sends
-`"once": true` with `POST /api/oidc/auth`, and the server ends the session it opened there.
+local options, which the next start obeys if the program ends before). Signing out ends the token at the server.
+An account that stays signed in would open other devices from a computer that may be somebody else's. The same
+goes for the browser: the client sends `"once": true` with `POST /api/oidc/auth`, and the server ends the session
+it opened there.
 
 - The device gets its own `signed_id_pk`. It sends the rendezvous server a `RequestRelay` for its own id
   and answers the request it then receives with a `RelayResponse` that names its id. The server adds the
@@ -183,6 +184,10 @@ that state, from a session that began with a permanent password or at the device
 
 `own_password` tells whether a password was set on the device. If the server has a higher number, it
 answers with `{"pairing": "pairing1.…"}`, and for guests with `{"guest": "guest1.…"}`.
+
+While a pairing waits for somebody's yes, every answer carries `{"pairing_pending": "confirmation"}` or
+`{"pairing_pending": "owner"}` (see `pending` above), and the main window shows it. An answer without it means
+that nothing waits. It is for display only.
 
 `guest1` is a password for a limited time that the owner hands to anybody, also to users of another
 client:

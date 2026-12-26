@@ -9,7 +9,7 @@ use crate::{
 };
 use base::{
     message_proto::{self, Hash, LoginResponse, Message, Misc, Pairing},
-    pairing::Auth,
+    pairing::{display_name, Auth},
 };
 use hbb_common::{
     anyhow::{self, anyhow},
@@ -310,7 +310,7 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         return;
     }
     let login = interface.get_lch();
-    let (device, new_key, can_sign_in, suggestion) = {
+    let (device, new_key, can_sign_in, hostname) = {
         let mut login = login.write().unwrap();
         let Some(device) = Device::verified(&login, trust) else {
             return;
@@ -323,7 +323,7 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
         login.pairing.asked = true;
         let can_sign_in =
             login.pairing.has_auth(Auth::PermanentPassword) && !config::is_disable_account();
-        (device, new_key, can_sign_in, names::suggestion(&login))
+        (device, new_key, can_sign_in, display_name(&login.info.hostname))
     };
     let interface = interface.clone();
     let ask = move |msgtype: &str, text: &str| interface.msgbox(msgtype, "Easy access", text, "");
@@ -346,7 +346,7 @@ pub fn offer(interface: &impl Interface, trust: &Session) {
                     Mode::Pair => "pairing-offer",
                     Mode::Renew => "pairing-renew",
                 };
-                let name = name.unwrap_or(suggestion);
+                let name = name.unwrap_or(hostname);
                 ask(msgtype, &json!({ "team": team, "name": name }).to_string());
             }
             // The device has lost its pairing and gets it back from the server.
@@ -384,7 +384,7 @@ impl Answer {
         }) = self
         {
             let mut config = login.load_config();
-            names::give(&mut config.options, name);
+            names::give(&mut config.options, name, &config.info.hostname);
             login.save_config(config);
         }
     }

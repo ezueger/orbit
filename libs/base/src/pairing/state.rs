@@ -1,6 +1,6 @@
 //! What a device remembers about whom it belongs to.
 
-use super::{display_name, document, to_base64, Device, ServerKeys, NONCE_LEN};
+use super::{display_name, document, to_base64, Device, ServerKeys, Via, NONCE_LEN};
 use hbb_common::{bail, sodiumoxide::crypto::sign, ResultType};
 use serde_derive::{Deserialize, Serialize};
 
@@ -52,8 +52,20 @@ impl Auth {
 /// Which sessions opened with a grant are over after a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ending {
+    /// The owner no longer shares the device.
+    Team,
     OwnerAndTeam,
     All,
+}
+
+impl Ending {
+    pub fn includes(self, via: Via) -> bool {
+        match via {
+            Via::Team => true,
+            Via::Owner => self != Self::Team,
+            Via::Support => self == Self::All,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +175,8 @@ impl State {
             return Ok(None);
         }
         let own_key = device.has_key(&pairing.pk)?;
+        // Before the name is cleaned: nothing may be left of it.
+        let is_shared = matches!(&pairing.owner, Some(owner) if owner.team.is_some());
         let owner = match (pairing.state, pairing.owner) {
             (PairingState::Paired, Some(owner)) => Some(Owner {
                 name: display_name(&owner.name),
@@ -210,8 +224,10 @@ impl State {
         self.requests.clear();
         Ok(if self.refuses_grants {
             Some(Ending::All)
+        } else if is_over {
+            Some(Ending::OwnerAndTeam)
         } else {
-            is_over.then_some(Ending::OwnerAndTeam)
+            (!is_shared).then_some(Ending::Team)
         })
     }
 
@@ -362,7 +378,7 @@ mod tests {
         let mut setup = Setup::new();
         assert!(!setup.state.preset_password_off());
         let pairing = setup.pairing(3, "paired", Some("a"));
-        assert_eq!(setup.apply(&pairing).unwrap(), None);
+        assert_eq!(setup.apply(&pairing).unwrap(), Some(Ending::Team));
         assert!(setup.state.is_paired() && setup.state.preset_password_off());
         assert_eq!(setup.state.owner().unwrap().name, "Jane");
         assert_eq!(setup.state.seq(), 3);
@@ -382,23 +398,37 @@ mod tests {
             (3, "b", Some(Ending::OwnerAndTeam)),
             (4, "b", None),
         ] {
-            let pairing = setup.pairing(seq, "paired", Some(owner));
+            let mut pairing = setup.pairing(seq, "paired", Some(owner));
+            pairing["owner"]["team"] = json!("ACME");
             assert_eq!(setup.apply(&pairing).unwrap(), ending, "{}", seq);
         }
     }
 
     #[test]
-    fn sharing_with_a_team_ends_no_session() {
+    fn an_ending_leaves_the_sessions_it_does_not_concern() {
+        let over = |ending: Ending| {
+            [Via::Owner, Via::Team, Via::Support].map(|via| ending.includes(via))
+        };
+        assert_eq!(over(Ending::Team), [false, true, false]);
+        assert_eq!(over(Ending::OwnerAndTeam), [true, true, false]);
+        assert_eq!(over(Ending::All), [true, true, true]);
+    }
+
+    #[test]
+    fn only_the_end_of_sharing_ends_the_sessions_of_the_team() {
         let mut setup = Setup::new();
-        for (seq, team, shown) in [
-            (1, Value::Null, None),
-            (2, json!("ACME\n"), Some("ACME")),
-            (3, json!("ACME Domes"), Some("ACME Domes")),
-            (4, Value::Null, None),
+        for (seq, team, shown, ending) in [
+            (1, json!("ACME\n"), Some("ACME"), None),
+            (2, json!("ACME Domes"), Some("ACME Domes"), None),
+            // Shared all the same, only without a name that can be shown.
+            (3, json!("\n"), None, None),
+            (4, Value::Null, None, Some(Ending::Team)),
+            // The device may have missed that it was shared for a moment.
+            (5, Value::Null, None, Some(Ending::Team)),
         ] {
             let mut pairing = setup.pairing(seq, "paired", Some("a"));
             pairing["owner"]["team"] = team;
-            assert_eq!(setup.apply(&pairing).unwrap(), None, "{}", seq);
+            assert_eq!(setup.apply(&pairing).unwrap(), ending, "{}", seq);
             assert_eq!(setup.state.owner().unwrap().team.as_deref(), shown);
         }
     }

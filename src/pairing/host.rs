@@ -97,8 +97,14 @@ struct Host {
     awaits: Option<Awaits>,
     /// The connections opened with a grant.
     connections: HashMap<i32, Via>,
-    /// Counts the endings, so that no grant from before one is taken after it.
-    endings: u64,
+    endings: Endings,
+}
+
+/// Counts the endings, so that no grant from before one is taken after it.
+#[derive(Clone, Copy, Default)]
+struct Endings {
+    owner: u64,
+    team: u64,
 }
 
 struct Identity {
@@ -215,7 +221,7 @@ impl Host {
             guest: Default::default(),
             awaits: None,
             connections: Default::default(),
-            endings: 0,
+            endings: Default::default(),
         }
     }
 
@@ -264,11 +270,12 @@ impl Host {
     }
 
     fn end(&mut self, ending: Ending) {
-        self.endings += 1;
+        self.endings.owner += u64::from(ending.includes(Via::Owner));
+        self.endings.team += u64::from(ending.includes(Via::Team));
         let over: Vec<_> = self
             .connections
             .iter()
-            .filter(|(_, via)| ending == Ending::All || **via != Via::Support)
+            .filter(|(_, via)| ending.includes(**via))
             .map(|(id, _)| *id)
             .collect();
         for id in &over {
@@ -439,7 +446,7 @@ pub fn guest_rights(matches: impl FnOnce(&str) -> bool) -> Option<Rights> {
 pub struct Challenge {
     nonce: [u8; NONCE_LEN],
     created: Instant,
-    endings: u64,
+    endings: Endings,
 }
 
 /// Lives as long as a connection that was opened with a grant.
@@ -478,8 +485,13 @@ impl Challenge {
         if host.state.refuses_grants() {
             bail!("The pairing was ended on the device");
         }
-        if host.endings != self.endings && grant.via != Via::Support {
-            bail!("The owner has changed meanwhile");
+        let is_over = match grant.via {
+            Via::Owner => host.endings.owner != self.endings.owner,
+            Via::Team => host.endings.team != self.endings.team,
+            Via::Support => false,
+        };
+        if is_over {
+            bail!("This access has ended meanwhile");
         }
         host.connections.insert(connection, grant.via);
         Ok(Access { connection, grant })
@@ -511,6 +523,29 @@ mod tests {
         // Whatever else a server may wait for, it is not the previous owner.
         assert_eq!(awaits(json!("other")), Some(Awaits::Confirmation));
         assert_eq!(awaits(json!(null)), None);
+    }
+
+    #[test]
+    fn an_ending_closes_the_connections_it_concerns() {
+        let mut host = Host {
+            state: State::default(),
+            unsaved: false,
+            guest: Default::default(),
+            awaits: None,
+            connections: HashMap::from([(1, Via::Owner), (2, Via::Team), (3, Via::Support)]),
+            endings: Default::default(),
+        };
+        for (ending, open, endings) in [
+            (Ending::Team, vec![1, 3], (0, 1)),
+            (Ending::OwnerAndTeam, vec![3], (1, 2)),
+            (Ending::All, vec![], (2, 3)),
+        ] {
+            host.end(ending);
+            let mut connections: Vec<_> = host.connections.keys().copied().collect();
+            connections.sort();
+            assert_eq!(connections, open, "{ending:?}");
+            assert_eq!((host.endings.owner, host.endings.team), endings);
+        }
     }
 
     #[test]

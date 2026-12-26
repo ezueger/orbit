@@ -123,7 +123,7 @@ The device takes the document from the session or from a heartbeat, whichever co
    paired again.
 4. After a release on the device only a document counts whose `req` answers a request signed since then.
 5. Sessions that began with a grant of the owner or the team end when the owner changes or the device is
-   released. After a release on the device all sessions with a grant end.
+   released, those of the team also when `team` is `null`. After a release on the device all sessions with a grant end.
 
 The state is in `<app name>_pairing.json` next to the configuration. If the file cannot be read, the preset
 password stays off and the server sends the rest again. On Linux and macOS each profile has its own file.

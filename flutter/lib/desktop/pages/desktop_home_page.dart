@@ -396,7 +396,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   Widget buildPairingBoard(BuildContext context) {
-    final RxBool endHover = false.obs;
     final textColor = Theme.of(context).textTheme.titleLarge?.color;
     return Obx(() {
       if (_pairing.value.isEmpty) return const Offstage();
@@ -410,8 +409,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           status['can_release'] == true && !bind.isDisableSettings();
       // Whoever controls the device could click here too. The service refuses it as well.
       final controlled = stateGlobal.videoConnCount.value > 0;
-      final pairColor =
-          controlled ? textColor?.withOpacity(0.5) : MyTheme.accent;
+      Widget action(IconData icon, String label, VoidCallback onTap) {
+        final color = controlled ? textColor?.withOpacity(0.5) : MyTheme.accent;
+        return InkWell(
+          onTap: controlled ? null : () => unlockSecuritySettings(onTap),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: color),
+              Flexible(
+                child: Text(
+                  translate(label),
+                  style: TextStyle(fontSize: 14, color: color),
+                ).marginOnly(left: 4),
+              ),
+            ],
+          ),
+        ).marginOnly(top: 6);
+      }
+
       return Container(
         margin: const EdgeInsets.only(left: 20.0, right: 16, bottom: 13),
         child: IntrinsicHeight(
@@ -433,39 +449,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              owner ??
-                                  translate(status['refuses_grants'] == true
-                                      ? 'pairing_ended_tip'
-                                      : 'pairing_none_tip'),
-                              style:
-                                  TextStyle(fontSize: owner != null ? 15 : 12),
-                            ),
-                          ),
-                          if (canRelease)
-                            InkWell(
-                              child: Tooltip(
-                                message: translate('End easy access'),
-                                child: Obx(
-                                  () => Icon(
-                                    Icons.link_off,
-                                    color: endHover.value && !controlled
-                                        ? textColor
-                                        : Color(0xFFDDDDDD),
-                                    size: 22,
-                                  ).marginOnly(right: 8),
-                                ),
-                              ),
-                              onTap: controlled
-                                  ? null
-                                  : () => unlockSecuritySettings(
-                                      () => endPairingDialog(_fetchPairing)),
-                              onHover: (value) => endHover.value = value,
-                            ),
-                        ],
+                      Text(
+                        owner ??
+                            translate(status['refuses_grants'] == true
+                                ? 'pairing_ended_tip'
+                                : 'pairing_none_tip'),
+                        style: TextStyle(fontSize: owner != null ? 15 : 12),
                       ).marginOnly(top: 6),
                       if (team != null)
                         Text(
@@ -474,25 +463,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                               fontSize: 12, color: textColor?.withOpacity(0.5)),
                         ).marginOnly(top: 2),
                       if (canPair)
-                        InkWell(
-                          onTap: controlled
-                              ? null
-                              : () => unlockSecuritySettings(
-                                  () => pairThisDeviceDialog(_fetchPairing)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.link, size: 18, color: pairColor),
-                              Flexible(
-                                child: Text(
-                                  translate('Grant easy access'),
-                                  style:
-                                      TextStyle(fontSize: 14, color: pairColor),
-                                ).marginOnly(left: 4),
-                              ),
-                            ],
-                          ),
-                        ).marginOnly(top: 6),
+                        action(Icons.link, 'Grant easy access',
+                            () => pairThisDeviceDialog(_fetchPairing)),
+                      if (canRelease)
+                        action(Icons.link_off, 'End easy access',
+                            () => endPairingDialog(_fetchPairing)),
                       if (controlled && (canPair || canRelease))
                         Text(
                           translate('pairing_in_session_tip'),

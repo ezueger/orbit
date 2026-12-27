@@ -203,7 +203,7 @@ class ApplyBrandingTest(unittest.TestCase):
         self.assertEqual((root / RUNNER_RC).read_bytes(), (REPOSITORY / RUNNER_RC).read_bytes())
 
     def test_output_renames_the_executable_and_adds_the_assets(self):
-        for name in ("icon.ico", "icon.png", "logo.png", "unrelated.txt"):
+        for name in ("icon.ico", "icon.png", "logo.png", "logo_dark.svg", "unrelated.txt"):
             (self.assets / name).write_bytes(name.encode("ascii"))
         dist = self.dist_folder()
         result = self.output(dist)
@@ -213,7 +213,7 @@ class ApplyBrandingTest(unittest.TestCase):
         self.assertEqual((dist / "Example-App.exe").read_bytes(), b"executable")
         self.assertEqual(
             sorted(path.name for path in (dist / ASSETS).iterdir()),
-            ["icon.ico", "icon.png", "logo.png"],
+            ["icon.ico", "icon.png", "logo.png", "logo_dark.svg"],
         )
         self.assertEqual((dist / ASSETS / "logo.png").read_bytes(), b"logo.png")
 

@@ -21,6 +21,8 @@ Icons and logos come from a directory of brand assets. Every file is optional:
   logo.png         logo on the main window, at most 300 x 96
   logo_light.png   logo for the light theme
   logo_dark.png    logo for the dark theme
+                   Each logo may be an .svg instead. The client shows it as
+                   large as its view box, and it goes before the .png
   License.rtf      text the installer asks the user to accept
 
 Without icon.ico and icon.png the build keeps the stock icon. Without
@@ -50,7 +52,9 @@ ICON_TARGETS = (
     "flutter/windows/runner/resources/app_icon.ico",
 )
 # What the client loads from its assets when the file is there.
-CLIENT_ASSETS = ("icon.ico", "icon.png", "logo.png", "logo_light.png", "logo_dark.png")
+CLIENT_ASSETS = ("icon.ico", "icon.png") + tuple(
+    logo + suffix for logo in ("logo", "logo_light", "logo_dark") for suffix in (".svg", ".png")
+)
 CLIENT_ASSETS_DIR = "data/flutter_assets/assets"
 INSTALLER_LICENSE = "res/msi/Package/License.rtf"
 

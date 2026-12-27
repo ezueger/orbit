@@ -3799,9 +3799,13 @@ const _kLightLogoAsset = 'assets/logo_light.png';
 const _kDarkLogoAsset = 'assets/logo_dark.png';
 
 List<String> _logoAssetCandidatesForBrightness(Brightness brightness) {
-  return brightness == Brightness.dark
+  final candidates = brightness == Brightness.dark
       ? [_kDarkLogoAsset, _kDefaultLogoAsset]
       : [_kLightLogoAsset, _kDefaultLogoAsset];
+  // An SVG goes before the PNG of the same name, it stays sharp at every scale.
+  return candidates
+      .expand((png) => [png.replaceFirst('.png', '.svg'), png])
+      .toList();
 }
 
 Future<String?> _resolveLogoAsset(Brightness brightness) async {
@@ -3840,13 +3844,16 @@ class _LogoState extends State<_Logo> {
       builder: (BuildContext context, AsyncSnapshot<String?> snapshot) {
         final asset = snapshot.data;
         if (asset != null) {
-          final image = Image.asset(
-            asset,
-            fit: BoxFit.contain,
-            errorBuilder: (ctx, error, stackTrace) {
-              return Container();
-            },
-          );
+          final image = asset.endsWith('.svg')
+              // As large as its view box, smaller where there is less room.
+              ? FittedBox(child: SvgPicture.asset(asset))
+              : Image.asset(
+                  asset,
+                  fit: BoxFit.contain,
+                  errorBuilder: (ctx, error, stackTrace) {
+                    return Container();
+                  },
+                );
           return Container(
             constraints: BoxConstraints(maxWidth: 300, maxHeight: 96),
             child: image,

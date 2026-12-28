@@ -10,13 +10,13 @@ import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-import 'package:visibility_detector/visibility_detector.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../common.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
 import 'peer_card.dart';
+import 'peer_state_switch.dart';
 
 typedef PeerFilter = bool Function(Peer peer);
 typedef PeerCardBuilder = Widget Function(Peer peer);
@@ -215,32 +215,47 @@ class _PeersViewState extends State<_PeersView>
     );
   }
 
-  onVisibilityChanged(VisibilityInfo info) {
-    final peerId = _peerId((info.key as ValueKey).value);
-    if (info.visibleFraction > 0.00001) {
-      _curPeers.add(peerId);
-    } else {
-      _curPeers.remove(peerId);
-    }
+  // The state of a peer decides whether it is shown. So ask for the whole list and not only for what is on the
+  // screen, or a peer would never come back once its state has changed.
+  void _watch(List<Peer> peers) {
+    final ids = peers.map((e) => e.id).toSet();
+    if (setEquals(ids, _curPeers)) return;
+    _curPeers.clear();
+    _curPeers.addAll(ids);
     _lastChangeTime = DateTime.now();
   }
 
+  // The list holds peers, but none on the chosen side.
+  Widget _noneOnThisSide(bool showOnline) {
+    return Center(
+      child: Text(
+        translate(showOnline
+            ? 'None of these devices is online.'
+            : 'All of these devices are online.'),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Theme.of(context).hintColor),
+      ),
+    );
+  }
+
   String _cardId(String id) => widget.peers.name + id;
-  String _peerId(String cardId) => cardId.replaceAll(widget.peers.name, '');
 
   Widget _buildPeersView(Peers peers) {
     final updateEvent = peers.event;
+    final statesKnown = peers.statesKnown;
     final body = ObxValue<RxList>((filters) {
+      final showOnline = peerShowOnline.value;
       return FutureBuilder<List<Peer>>(
         builder: (context, snapshot) {
           if (snapshot.hasData) {
-            var peers = snapshot.data!;
+            _watch(snapshot.data!);
+            var peers =
+                snapshot.data!.where((e) => e.online == showOnline).toList();
             if (peers.length > 1000) peers = peers.sublist(0, 1000);
             gFFI.peerTabModel.setCurrentTabCachedPeers(peers);
             buildOnePeer(Peer peer, bool isPortrait) {
-              final visibilityChild = VisibilityDetector(
+              final card = KeyedSubtree(
                 key: ValueKey(_cardId(peer.id)),
-                onVisibilityChanged: onVisibilityChanged,
                 child: widget.peerCardBuilder(peer),
               );
               // `Provider.of<PeerTabModel>(context)` will causes infinete loop.
@@ -251,13 +266,13 @@ class _PeersViewState extends State<_PeersView>
               // and the peers change event will trigger _buildPeersView().
               return !isPortrait
                   ? Obx(() => peerCardUiType.value == PeerUiType.list
-                      ? Container(height: 45, child: visibilityChild)
+                      ? Container(height: 45, child: card)
                       : peerCardUiType.value == PeerUiType.grid
                           ? SizedBox(
-                              width: 220, height: 140, child: visibilityChild)
+                              width: 220, height: 140, child: card)
                           : SizedBox(
-                              width: 220, height: 42, child: visibilityChild))
-                  : Container(child: visibilityChild);
+                              width: 220, height: 42, child: card))
+                  : Container(child: card);
             }
 
             // We should avoid too many rebuilds. Win10(Some machines) on Flutter 3.19.6.
@@ -292,9 +307,12 @@ class _PeersViewState extends State<_PeersView>
                         }));
 
             if (updateEvent == UpdateEvent.load) {
-              _curPeers.clear();
-              _curPeers.addAll(peers.map((e) => e.id));
               _queryOnlines(true);
+            }
+            if (peers.isEmpty && snapshot.data!.isNotEmpty) {
+              return statesKnown
+                  ? _noneOnThisSide(showOnline)
+                  : const Center(child: CircularProgressIndicator());
             }
             return child;
           } else {
@@ -576,7 +594,7 @@ class MyGroupPeerView extends BasePeersView {
           (user.name.toLowerCase().contains(text) ||
               user.displayNameOrName.toLowerCase().contains(text)));
       final searchPeersOfDeviceGroup =
-          peer.device_group_name.toLowerCase().contains(text) &&
+          translate(peer.device_group_name).toLowerCase().contains(text) &&
               model.deviceGroups.any((g) => g.name == peer.device_group_name);
       if (!searchPeersOfUser && !searchPeersOfDeviceGroup) {
         return false;

@@ -867,5 +867,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("License", ""),
         ("Waiting account auth", ""),
         ("about_notice_tip", ""),
+        ("My partners", ""),
+        ("Shared in the team", ""),
+        ("None of these devices is online.", ""),
+        ("All of these devices are online.", ""),
    ].iter().cloned().collect();
 }

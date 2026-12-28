@@ -867,5 +867,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("License", "Lizenz"),
         ("Waiting account auth", "Bitte melden Sie sich im geöffneten Browserfenster an."),
         ("about_notice_tip", "Geänderte Fassung von {}\nFreie Software unter der GNU AGPL v3, ohne jede Gewährleistung."),
+        ("My partners", "Meine Partner"),
+        ("Shared in the team", "Im Team geteilt"),
+        ("None of these devices is online.", "Keines dieser Geräte ist gerade online."),
+        ("All of these devices are online.", "Alle diese Geräte sind online."),
     ].iter().cloned().collect();
 }

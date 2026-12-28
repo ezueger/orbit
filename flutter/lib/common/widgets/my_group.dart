@@ -173,7 +173,7 @@ class _MyGroupState extends State<MyGroup> {
       }
       final deviceGroupItems = gFFI.groupModel.deviceGroups.where((p0) {
         if (searchAccessibleItemNameText.isNotEmpty) {
-          return p0.name
+          return translate(p0.name)
               .toLowerCase()
               .contains(searchAccessibleItemNameText.value.toLowerCase());
         }
@@ -299,7 +299,7 @@ class _MyGroupState extends State<MyGroup> {
                   child: Icon(IconFont.deviceGroupOutline,
                       color: MyTheme.accent, size: 19),
                 ).marginOnly(right: 4),
-                Expanded(child: Text(name)),
+                Expanded(child: Text(translate(name))),
               ],
             ).paddingSymmetric(vertical: 4),
           ),

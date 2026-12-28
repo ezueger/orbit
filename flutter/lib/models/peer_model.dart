@@ -183,6 +183,8 @@ class Peers extends ChangeNotifier {
   List<String> restPeerIds = List.empty(growable: true);
   final GetInitPeers? getInitPeers;
   UpdateEvent event = UpdateEvent.load;
+  // Whether the server has ever answered for a peer of this list. Before that, "offline" says nothing.
+  bool statesKnown = false;
   static const _cbQueryOnlines = 'callback_query_onlines';
 
   Peers(
@@ -219,6 +221,13 @@ class Peers extends ChangeNotifier {
 
   void _updateOnlineState(Map<String, dynamic> evt) {
     int changedCount = 0;
+    if (!statesKnown) {
+      final answered = '${evt['onlines']},${evt['offlines']}'.split(',').toSet();
+      if (peers.any((e) => answered.contains(e.id))) {
+        statesKnown = true;
+        changedCount += 1;
+      }
+    }
     evt['onlines'].split(',').forEach((online) {
       for (var i = 0; i < peers.length; i++) {
         if (peers[i].id == online) {

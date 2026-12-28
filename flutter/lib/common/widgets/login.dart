@@ -257,6 +257,9 @@ class WidgetOP extends StatefulWidget {
   final Future<bool> Function(String) startAuth;
   final Future<bool> Function(String) cancelAuth;
   final bool Function() canStartAuth;
+
+  /// Starts on its own, and shows the button only to try again after a failure.
+  final bool autoStart;
   const WidgetOP({
     Key? key,
     required this.config,
@@ -265,6 +268,7 @@ class WidgetOP extends StatefulWidget {
     required this.startAuth,
     required this.cancelAuth,
     required this.canStartAuth,
+    this.autoStart = false,
   }) : super(key: key);
 
   @override
@@ -280,6 +284,16 @@ class _WidgetOPState extends State<WidgetOP> {
   String _stateMsg = '';
   String _failedMsg = '';
   String _url = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_start());
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -463,43 +477,46 @@ class _WidgetOPState extends State<WidgetOP> {
     return _authAttempt;
   }
 
+  Future<void> _start() async {
+    if (!widget.canStartAuth()) {
+      return;
+    }
+    final authAttempt = _resetState();
+    try {
+      final started = await widget.startAuth(widget.config.op);
+      if (!started) {
+        return;
+      }
+    } catch (e) {
+      await _handleAuthFailure(
+        authAttempt,
+        e,
+        'start account authentication',
+      );
+      return;
+    }
+    if (!mounted ||
+        authAttempt != _authAttempt ||
+        widget.curOP.value != widget.config.op) {
+      return;
+    }
+    _beginQueryState(authAttempt);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        ButtonOP(
-          op: widget.config.op,
-          curOP: widget.curOP,
-          icon: widget.config.icon,
-          primaryColor: str2color(widget.config.op, 0x7f),
-          height: 36,
-          canStartAuth: widget.canStartAuth,
-          onTap: () async {
-            if (!widget.canStartAuth()) {
-              return;
-            }
-            final authAttempt = _resetState();
-            try {
-              final started = await widget.startAuth(widget.config.op);
-              if (!started) {
-                return;
-              }
-            } catch (e) {
-              await _handleAuthFailure(
-                authAttempt,
-                e,
-                'start account authentication',
-              );
-              return;
-            }
-            if (!mounted ||
-                authAttempt != _authAttempt ||
-                widget.curOP.value != widget.config.op) {
-              return;
-            }
-            _beginQueryState(authAttempt);
-          },
-        ),
+        if (!widget.autoStart || _failedMsg.isNotEmpty)
+          ButtonOP(
+            op: widget.config.op,
+            curOP: widget.curOP,
+            icon: widget.config.icon,
+            primaryColor: str2color(widget.config.op, 0x7f),
+            height: 36,
+            canStartAuth: widget.canStartAuth,
+            onTap: _start,
+          ),
         Obx(() {
           if (widget.curOP.isNotEmpty &&
               widget.curOP.value != widget.config.op) {
@@ -585,6 +602,7 @@ class LoginWidgetOP extends StatelessWidget {
   final Future<bool> Function(String) startAuth;
   final Future<bool> Function(String) cancelAuth;
   final bool Function() canStartAuth;
+  final bool autoStart;
 
   LoginWidgetOP({
     Key? key,
@@ -594,6 +612,7 @@ class LoginWidgetOP extends StatelessWidget {
     required this.startAuth,
     required this.cancelAuth,
     required this.canStartAuth,
+    this.autoStart = false,
   }) : super(key: key);
 
   @override
@@ -607,6 +626,7 @@ class LoginWidgetOP extends StatelessWidget {
                 startAuth: startAuth,
                 cancelAuth: cancelAuth,
                 canStartAuth: canStartAuth,
+                autoStart: autoStart,
               ),
               const Divider(
                 indent: 5,
@@ -925,6 +945,11 @@ Future<bool?> _openLoginDialog() async {
                   startAuth: oidcAuth.start,
                   cancelAuth: oidcAuth.cancelCurrent,
                   canStartAuth: oidcAuth.canStart,
+                  // Whoever opened the dialog has nothing to choose here. A
+                  // browser would block the popup without another click.
+                  autoStart: hideAccountPasswordLogin &&
+                      loginOptions.length == 1 &&
+                      !isWeb,
                   cbLogin: (Map<String, dynamic> authBody) async {
                     LoginResponse? resp;
                     try {

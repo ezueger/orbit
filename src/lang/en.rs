@@ -312,5 +312,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_name_tip", "You and everybody with access recognize the device by this name."),
         ("pairing_awaits_confirmation_tip", "Waiting for the confirmation by email."),
         ("pairing_awaits_owner_tip", "Waiting for the previous owner to agree."),
+        ("Waiting account auth", "Please sign in in the browser window that has opened."),
     ].iter().cloned().collect();
 }

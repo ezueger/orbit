@@ -13,6 +13,7 @@ class _Binding extends Fake implements RustdeskImpl {
   String hidePasswordLogin = '';
   String? authenticatedProvider;
   Future<String?>? loginOptionsResponse;
+  String authResult = '';
 
   @override
   String translate(
@@ -69,7 +70,7 @@ class _Binding extends Fake implements RustdeskImpl {
   Future<void> mainAccountAuthCancel({dynamic hint}) async {}
 
   @override
-  Future<String> mainAccountAuthResult({dynamic hint}) async => '';
+  Future<String> mainAccountAuthResult({dynamic hint}) async => authResult;
 }
 
 void main() {
@@ -91,21 +92,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final option in ['', 'N', 'Y']) {
+  for (final option in ['', 'N']) {
     testWidgets('account password visibility with option "$option"',
         (tester) async {
       binding.hidePasswordLogin = option;
       binding.authenticatedProvider = null;
       await openLogin(tester);
-      final hidden = option == 'Y';
-      expect(find.byType(TextField), hidden ? findsNothing : findsNWidgets(2));
-      expect(find.widgetWithText(ElevatedButton, 'Login'),
-          hidden ? findsNothing : findsOneWidget);
-      expect(find.text('or'), hidden ? findsNothing : findsOneWidget);
+      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.widgetWithText(ElevatedButton, 'Login'), findsOneWidget);
+      expect(find.text('or'), findsOneWidget);
       expect(find.text('Continue with Microsoft'), findsOneWidget);
+      expect(binding.authenticatedProvider, isNull);
       final dialog =
           tester.widget<CustomAlertDialog>(find.byType(CustomAlertDialog));
-      expect(dialog.onSubmit, hidden ? isNull : isNotNull);
+      expect(dialog.onSubmit, isNotNull);
       await tester.tap(find.text('Continue with Microsoft'));
       await tester.pump();
       expect(binding.authenticatedProvider, 'azure');
@@ -113,6 +113,52 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('the only way to sign in starts on its own', (tester) async {
+    binding.hidePasswordLogin = 'Y';
+    binding.authenticatedProvider = null;
+    addTearDown(() => binding.authResult = '');
+    await openLogin(tester);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Continue with Microsoft'), findsNothing);
+    expect(binding.authenticatedProvider, 'azure');
+    final dialog =
+        tester.widget<CustomAlertDialog>(find.byType(CustomAlertDialog));
+    expect(dialog.onSubmit, isNull);
+
+    // After a failure it takes a click to try again.
+    binding.authenticatedProvider = null;
+    binding.authResult =
+        jsonEncode({'state_msg': '', 'failed_msg': 'timeout', 'url': null});
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('timeout'), findsOneWidget);
+    expect(binding.authenticatedProvider, isNull);
+    binding.authResult = '';
+    await tester.tap(find.text('Continue with Microsoft'));
+    await tester.pumpAndSettle();
+    expect(binding.authenticatedProvider, 'azure');
+    expect(find.text('Continue with Microsoft'), findsNothing);
+    gFFI.dialogManager.dismissAll();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a choice of providers waits for a click', (tester) async {
+    binding.hidePasswordLogin = 'Y';
+    binding.authenticatedProvider = null;
+    binding.loginOptionsResponse = Future.value(jsonEncode({
+      'body': '["oidc/azure", "oidc/github"]',
+      'headers': {},
+      'status_code': 200
+    }));
+    addTearDown(() => binding.loginOptionsResponse = null);
+    await openLogin(tester);
+    expect(find.text('Continue with Microsoft'), findsOneWidget);
+    expect(find.text('Continue with GitHub'), findsOneWidget);
+    expect(binding.authenticatedProvider, isNull);
+    gFFI.dialogManager.dismissAll();
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('OIDC-only login shows loading before an empty provider response',
       (tester) async {

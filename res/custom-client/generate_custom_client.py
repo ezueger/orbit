@@ -24,7 +24,8 @@ The client shows these fixed settings as links, each an https address:
   privacy-url         privacy statement
   website-url         website
 
-It shows this one where Windows lists the installed programs:
+It shows this one on its About page and where Windows lists the installed
+programs:
 
   manufacturer        name of the company, without characters a shell command
                       or a resource script gives a meaning to

@@ -863,6 +863,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_name_tip", "An diesem Namen erkennen Sie und alle mit Zugriff das Gerät."),
         ("pairing_awaits_confirmation_tip", "Wartet auf die Bestätigung per E-Mail."),
         ("pairing_awaits_owner_tip", "Wartet auf die Zustimmung des bisherigen Besitzers."),
+        ("Source code", "Quelltext"),
+        ("License", "Lizenz"),
         ("Waiting account auth", "Bitte melden Sie sich im geöffneten Browserfenster an."),
+        ("about_notice_tip", "Geänderte Fassung von {}\nFreie Software unter der GNU AGPL v3, ohne jede Gewährleistung."),
     ].iter().cloned().collect();
 }

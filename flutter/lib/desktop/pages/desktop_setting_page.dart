@@ -2678,6 +2678,7 @@ class _AboutState extends State<_About> {
           customClientUrl('privacy-url', 'https://rustdesk.com/privacy.html');
       final websiteUrl = customClientUrl('website-url', 'https://rustdesk.com');
       final sourceUrl = customClientUrl('source-url', '');
+      final manufacturer = bind.mainGetHardOption(key: 'manufacturer');
       const linkStyle = TextStyle(decoration: TextDecoration.underline);
       final scrollController = ScrollController();
       return SingleChildScrollView(
@@ -2729,6 +2730,28 @@ class _AboutState extends State<_About> {
                       translate('Source code'),
                       style: linkStyle,
                     ).marginSymmetric(vertical: 4.0)),
+              if (bind.isCustomClient())
+                InkWell(
+                    onTap: () {
+                      launchUrlString(
+                          'https://www.gnu.org/licenses/agpl-3.0.html');
+                    },
+                    child: Text(
+                      translate('License'),
+                      style: linkStyle,
+                    ).marginSymmetric(vertical: 4.0)),
+              if (bind.isCustomClient())
+                // The notices a modified version has to show: whose it is,
+                // the terms, and what it is made from.
+                SelectionArea(
+                    child: Text([
+                  if (manufacturer.isNotEmpty) '© $manufacturer',
+                  // translate() itself would put this client's name there.
+                  translate('about_notice_tip').replaceFirst(
+                      '{}', 'RustDesk © Purslane Tech Pte. Ltd.'),
+                ].join('\n'))
+                        .marginSymmetric(vertical: 12.0))
+              else
               Container(
                 decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
                 padding:

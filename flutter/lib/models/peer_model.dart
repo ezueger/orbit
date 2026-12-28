@@ -19,9 +19,13 @@ class Peer {
   String rdpUsername;
   bool online = false;
   String loginName; //login username
-  String device_group_name;
+  String device_group_name; // several of them with a separator, see `deviceGroups`
   String note;
   bool? sameServer;
+
+  static const deviceGroupSeparator = '\n';
+  List<String> get deviceGroups =>
+      device_group_name.split(deviceGroupSeparator);
 
   String getId() {
     if (alias != '') {

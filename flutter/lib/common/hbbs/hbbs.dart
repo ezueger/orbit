@@ -89,7 +89,9 @@ class PeerPayload {
         status = json['status'],
         user = json['user'] ?? '',
         user_name = json['user_name'] ?? '',
-        device_group_name = json['device_group_name'] ?? '',
+        device_group_name = json['device_group_names'] is List
+            ? json['device_group_names'].join(Peer.deviceGroupSeparator)
+            : json['device_group_name'] ?? '',
         note = json['note'] ?? '';
 
   static Peer toPeer(PeerPayload p) {

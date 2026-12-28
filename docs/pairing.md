@@ -144,6 +144,9 @@ only paired again (`renew`) keeps its name: the client shows it and sends none.
   device under another name than its host name has named it here too.
 - In the list of accessible devices it is `info.name`, next to `info.hostname`.
 
+In the same list `device_group_names` may hold several device groups, for example one for the devices of the user and one
+for those shared with others. The client shows the device in all of them. Without it `device_group_name` counts.
+
 ### At the device
 
 A device that belongs to nobody offers the pairing in its main window. Whoever can unlock the security

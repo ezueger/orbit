@@ -1511,16 +1511,22 @@ fn get_install_info_with_subkey(subkey: String) -> (String, String, String, Stri
 }
 
 pub fn copy_raw_cmd(src_raw: &str, _raw: &str, _path: &str) -> ResultType<String> {
-    let main_raw = format!(
-        "XCOPY \"{}\" \"{}\" /Y /E /H /C /I /K /R /Z",
-        PathBuf::from(src_raw)
-            .parent()
-            .ok_or(anyhow!("Can't get parent directory of {src_raw}"))?
-            .to_string_lossy()
-            .to_string(),
-        _path
-    );
-    return Ok(main_raw);
+    let src_dir = PathBuf::from(src_raw)
+        .parent()
+        .ok_or(anyhow!("Can't get parent directory of {src_raw}"))?
+        .to_string_lossy()
+        .to_string();
+    let xcopy = format!("XCOPY \"{src_dir}\" \"{_path}\" /Y /E /H /I /K /R /Z");
+    // `taskkill` returns before the killed processes have released their files. With `/C`, XCOPY
+    // skips the files that are still in use and reports success, which leaves a mix of two
+    // versions behind. So retry until everything is copied, and only skip files as a last resort.
+    Ok(format!(
+        "
+for /l %%i in (1,1,30) do {xcopy} && goto :copied || ping -n 2 127.0.0.1 >nul
+{xcopy} /C
+:copied
+"
+    ))
 }
 
 pub fn copy_exe_cmd(src_exe: &str, exe: &str, path: &str) -> ResultType<String> {

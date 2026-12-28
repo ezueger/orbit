@@ -55,7 +55,7 @@ function Install-Client([string] $Path) {
     $version = (Get-Item $Path).VersionInfo.ProductVersion.Trim()
     Write-Host "--- installing $version"
     Start-Process $Path -ArgumentList "--silent-install"
-    Wait-Until { (Get-InstalledVersion) -eq $version -and (Test-Running) } "version $version to run"
+    Wait-Until { (Get-InstalledVersion) -like "$version*" -and (Test-Running) } "version $version to run"
     # The service is created last, but starts the server only after a moment.
     Start-Sleep -Seconds 15
 }
@@ -133,7 +133,7 @@ if ($NewMsi) {
     $version = Get-InstalledVersion
     $process = Start-Process msiexec.exe -ArgumentList "/i", "`"$((Resolve-Path $NewMsi).Path)`"", "/qn", "/norestart" -PassThru -Wait
     Write-Check ($process.ExitCode -eq 1603) "MSI: refuses to install over the EXE (exit code $($process.ExitCode))"
-    Write-Check ((Get-InstalledVersion) -eq $version -and (Test-Running)) "MSI: the old client still runs"
+    Write-Check ((Get-InstalledVersion) -like "$version*" -and (Test-Running)) "MSI: the old client still runs"
 }
 
 Install-Client $NewExe

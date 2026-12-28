@@ -4129,9 +4129,15 @@ void earlyAssert() {
   assert('\1' == '1');
 }
 
+/// The updates of a custom client come from its own server, see docs/update-channel.md.
+bool get hasOwnUpdateChannel =>
+    !isWeb &&
+    bind.isCustomClient() &&
+    bind.mainGetCommonSync(key: 'has-update-channel') == 'true';
+
 void checkUpdate() {
   if (!isWeb) {
-    if (!bind.isCustomClient()) {
+    if (!bind.isCustomClient() || hasOwnUpdateChannel) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
           (Map<String, dynamic> evt) async {

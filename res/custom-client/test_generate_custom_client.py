@@ -132,11 +132,28 @@ class GenerateCustomClientTest(unittest.TestCase):
             },
         )
 
+    def test_config_for_updates_has_no_preset_password(self):
+        update = self.root / "update.txt"
+        ended = {"app-name": "Example", "password": ""}
+        for config, for_updates in (
+            ({"app-name": "Example", "password": "secret", "salt": "abc"}, {"app-name": "Example"}),
+            (ended, ended),
+        ):
+            result = self.sign(config, extra=("--update-output", str(update)))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for path, expected in ((self.output, config), (update, for_updates)):
+                signed = base64.b64decode(path.read_text(encoding="ascii"))
+                self.assertEqual(json.loads(signed[64:]), expected)
+                result = self.run_script("verify", "--input", str(path), public_key=self.public_key)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_sign_takes_manufacturer_and_pairing_keys(self):
         _, other_public_key = new_key()
         config = {
             "manufacturer": "Exämple Ltd.",
             "pairing-keys": f"2026-1:{self.public_key} 2026-2:{other_public_key}",
+            "update-keys": f"2026-1:{self.public_key}",
+            "update-hours": "2-5",
         }
         result = self.sign(config)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -204,6 +221,13 @@ class GenerateCustomClientTest(unittest.TestCase):
             {"pairing-keys": self.public_key},
             {"pairing-keys": f"dev:{self.public_key}"},
             {"pairing-keys": f"a:{self.public_key} b:c2hvcnQ="},
+            {"update-keys": self.public_key},
+            {"update-keys": ""},
+            {"update-hours": ""},
+            {"update-hours": "2"},
+            {"update-hours": "5-5"},
+            {"update-hours": "2-25"},
+            {"update-hours": "02:00-05:00"},
             {"conn-type": True},
             {"override-settings": "key=value"},
             {"override-settings": {"enable-audio": False}},

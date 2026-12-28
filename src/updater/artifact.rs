@@ -106,8 +106,11 @@ pub(super) fn verified_update_artifact_from_release_page_url(
 ) -> ResultType<VerifiedUpdateArtifact> {
     let release_id = release_id_from_update_url(update_url)?;
     let display_version = display_version_from_release_id(&release_id)?;
-    let expected_artifact_url_prefix =
-        format!("https://github.com/rustdesk/rustdesk/releases/download/{release_id}/");
+    let expected_artifact_url_prefix = if crate::common::has_own_config_key() {
+        crate::update_channel::download_prefix(&release_id)?
+    } else {
+        format!("https://github.com/rustdesk/rustdesk/releases/download/{release_id}/")
+    };
     let metadata_url = format!("{expected_artifact_url_prefix}rustdesk-update.json");
     let signature_url = format!("{metadata_url}.sig");
     let metadata_bytes = fetch_update_sidecar_bytes(&metadata_url)?;
@@ -155,6 +158,10 @@ fn read_limited_response_bytes<R: Read>(
 }
 
 pub fn get_update_download_file_from_url(url: &str) -> Option<PathBuf> {
+    if crate::common::has_own_config_key() {
+        let filename = crate::update_channel::file_of_download(url)?;
+        return Some(std::env::temp_dir().join(filename));
+    }
     let parsed = url::Url::parse(url).ok()?;
     // Check the raw prefix before Url normalizes default ports.
     if !url.starts_with("https://github.com/")

@@ -62,7 +62,9 @@ def get_version():
     with open("Cargo.toml", encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("version"):
-                return line.replace("version", "").replace("=", "").replace('"', '').strip()
+                version = line.replace("version", "").replace("=", "").replace('"', '').strip()
+                revision = os.environ.get("BUILD_REVISION")  # see build.rs
+                return f"{version}-{revision}" if revision else version
     return ''
 
 

@@ -1682,7 +1682,7 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     let mut version_major = "0";
     let mut version_minor = "0";
     let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
+    let versions: Vec<&str> = crate::VERSION.split(['.', '-']).collect();
     if versions.len() > 0 {
         version_major = versions[0];
     }
@@ -2157,6 +2157,16 @@ pub fn prepare_custom_client_update() -> ResultType<bool> {
             },
         ),
     };
+
+    // The package of a build with its own config key brings its config, and that is the newer one.
+    if crate::common::has_own_config_key()
+        && crate::is_custom_client()
+        && current_exe_dir.join("custom.txt").is_file()
+    {
+        let (_, path, _, _) = get_install_info();
+        crate::update_channel::keep_password(std::path::Path::new(&path))?;
+        return Ok(true);
+    }
 
     if custom_client_staging_dir.exists() {
         let custom_txt_path = custom_client_staging_dir.join("custom.txt");
@@ -3594,7 +3604,7 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     let mut version_major = "0";
     let mut version_minor = "0";
     let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
+    let versions: Vec<&str> = crate::VERSION.split(['.', '-']).collect();
     if versions.len() > 0 {
         version_major = versions[0];
     }
@@ -4177,12 +4187,14 @@ pub fn try_remove_temp_update_files() {
     };
 
     let one_hour = std::time::Duration::from_secs(60 * 60);
+    let own_prefix = format!("{}-", crate::get_app_name().to_lowercase());
     for entry in entries {
         if let Ok(entry) = entry {
             let path = entry.path();
             if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
                 // Match downloaded installers, verified copies, and abandoned handoff scripts.
-                if (file_name.starts_with("rustdesk-")
+                if ((file_name.starts_with("rustdesk-")
+                    || file_name.to_lowercase().starts_with(&own_prefix))
                     && (file_name.ends_with(".msi") || file_name.ends_with(".exe")))
                     || (file_name.starts_with("rustdesk_install_") && file_name.ends_with(".bat"))
                 {

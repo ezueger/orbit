@@ -90,8 +90,33 @@ fn install_android_deps() {
     println!("cargo:rustc-link-lib=OpenSLES");
 }
 
+/// BUILD_REVISION=2 makes 1.5.5-2 of 1.5.5: the second build on top of a version, for a build that
+/// is updated from a channel of its own.
+fn add_build_revision() {
+    println!("cargo:rerun-if-env-changed=BUILD_REVISION");
+    let revision = std::env::var("BUILD_REVISION").unwrap_or_default();
+    if revision.is_empty() {
+        return;
+    }
+    assert!(
+        matches!(revision.as_bytes(), [b'1'..=b'9']),
+        "BUILD_REVISION must be a number from 1 to 9"
+    );
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let file = "./src/version.rs";
+    let text = std::fs::read_to_string(file).unwrap();
+    let revised = text.replacen(
+        &format!("\"{version}\""),
+        &format!("\"{version}-{revision}\""),
+        1,
+    );
+    assert_ne!(text, revised, "version.rs does not contain {version}");
+    std::fs::write(file, revised).unwrap();
+}
+
 fn main() {
     hbb_common::gen_version();
+    add_build_revision();
     install_android_deps();
     #[cfg(all(windows, feature = "inline"))]
     build_manifest();

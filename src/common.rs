@@ -1072,17 +1072,21 @@ const OWN_CUSTOM_CLIENT_KEY: Option<&str> = match option_env!("CUSTOM_CLIENT_ED2
     _ => None,
 };
 
+pub fn has_own_config_key() -> bool {
+    OWN_CUSTOM_CLIENT_KEY.is_some()
+}
+
 /// Whether this build has a channel to look for updates on.
 ///
 /// The stock channel serves stock builds only: its packages verify a custom
 /// client config against the stock key, so a build with its own key would lose
-/// its config with the first update.
+/// its config with the first update. Such a build has a channel of its own or none.
 pub fn has_update_channel() -> bool {
-    OWN_CUSTOM_CLIENT_KEY.is_none()
+    !has_own_config_key() || crate::update_channel::enabled()
 }
 
 pub fn check_software_update() {
-    if is_custom_client() {
+    if is_custom_client() && !crate::update_channel::enabled() {
         return;
     }
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
@@ -1092,6 +1096,9 @@ pub fn check_software_update() {
 }
 
 pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String> {
+    if has_own_config_key() {
+        return crate::update_channel::release_of_page(update_url);
+    }
     let url = url::Url::parse(update_url)?;
     if url.scheme() != "https" || url.host_str() != Some("github.com") {
         bail!(
@@ -1152,6 +1159,10 @@ pub(crate) fn url_has_explicit_port(raw_url: &str) -> bool {
 }
 
 pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<String> {
+    if has_own_config_key() {
+        // Checked when it was taken from the address.
+        return Ok(release_id.to_owned());
+    }
     let display_version = release_id.strip_prefix('v').unwrap_or(release_id);
     let segments = display_version.split('.').collect::<Vec<_>>();
     if segments.len() != 3
@@ -1177,6 +1188,10 @@ fn clear_software_update_url() {
 fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
     let response_url = resp.url;
+    if response_url.is_empty() && has_own_config_key() {
+        clear_software_update_url();
+        return Ok(());
+    }
     let release_id = release_id_from_update_url(&response_url)?;
     let latest_release_version = display_version_from_release_id(&release_id)?;
 
@@ -1198,15 +1213,21 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 }
 
 // No need to check `danger_accept_invalid_cert` for now.
-// Because the url is always `https://api.rustdesk.com/version/latest`.
+// Because the url is always `https://api.rustdesk.com/version/latest`, or https on the API server.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
     if !has_update_channel() {
         clear_software_update_url();
         return Ok(());
     }
-    let (request, url) =
-        hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
+    let (request, url) = if has_own_config_key() {
+        crate::update_channel::version_request()
+            .ok_or_else(|| anyhow!("No API server to update from"))?
+    } else {
+        let (request, url) =
+            hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
+        (serde_json::to_value(request)?, url)
+    };
     let proxy_conf = Config::get_socks();
     let tls_url = get_url_for_tls(&url, &proxy_conf);
     let tls_type = get_cached_tls_type(tls_url);
@@ -2634,10 +2655,11 @@ pub fn get_dst_align_rgba() -> usize {
     1
 }
 
-pub fn read_custom_client(config: &str) {
+/// The content of a custom client config if its signature is valid.
+pub(crate) fn verify_custom_client(config: &str) -> Option<HashMap<String, serde_json::Value>> {
     let Ok(data) = decode64(config) else {
         log::error!("Failed to decode custom client config");
-        return;
+        return None;
     };
     // A build can verify its custom client config against its own key.
     const KEY: &str = match OWN_CUSTOM_CLIENT_KEY {
@@ -2646,16 +2668,21 @@ pub fn read_custom_client(config: &str) {
     };
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");
-        return;
+        return None;
     };
     let Ok(data) = sign::verify(&data, &pk) else {
         log::error!("Failed to dec custom client config");
-        return;
+        return None;
     };
-    let Ok(mut data) =
-        serde_json::from_slice::<std::collections::HashMap<String, serde_json::Value>>(&data)
-    else {
+    let Ok(data) = serde_json::from_slice(&data) else {
         log::error!("Failed to parse custom client config");
+        return None;
+    };
+    Some(data)
+}
+
+pub fn read_custom_client(config: &str) {
+    let Some(mut data) = verify_custom_client(config) else {
         return;
     };
 
@@ -2701,6 +2728,7 @@ pub fn read_custom_client(config: &str) {
             true,
         );
     }
+    crate::update_channel::add_kept_password(&mut data);
     // The preset password of a device that was paired stays off. This can run again when the server
     // is up already.
     #[cfg(not(target_os = "ios"))]

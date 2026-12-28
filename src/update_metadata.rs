@@ -36,6 +36,21 @@ const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
     ],
 }];
 
+/// The keys of a build with an update channel of its own. They are fixed as long as it runs.
+fn own_trusted_keys() -> &'static [TrustedUpdateKey] {
+    static KEYS: OnceLock<Vec<TrustedUpdateKey>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        crate::update_channel::keys()
+            .into_iter()
+            .map(|(key_id, public_key)| TrustedUpdateKey {
+                key_id: Box::leak(key_id.into_boxed_str()),
+                algorithm: SIGNATURE_ALGORITHM,
+                public_key,
+            })
+            .collect()
+    })
+}
+
 #[derive(Deserialize)]
 struct UpdateMetadata {
     schema_version: u32,
@@ -157,14 +172,19 @@ pub(crate) fn verify_update_metadata(
         expected_release_id: requirements.expected_release_id,
         artifact: requirements.artifact,
     };
+    let (expected_package_id, trusted_keys) = if crate::common::has_own_config_key() {
+        (crate::update_channel::package_id(), own_trusted_keys())
+    } else {
+        (PUBLIC_UPDATE_PACKAGE_ID.to_owned(), TRUSTED_UPDATE_KEYS)
+    };
     verify_update_metadata_with_options(
         metadata_bytes,
         signature_bytes,
         VerificationOptions {
             requirements: metadata_requirements,
-            expected_package_id: PUBLIC_UPDATE_PACKAGE_ID,
+            expected_package_id: &expected_package_id,
             artifact_url_policy,
-            trusted_keys: TRUSTED_UPDATE_KEYS,
+            trusted_keys,
         },
     )
 }

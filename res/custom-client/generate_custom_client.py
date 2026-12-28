@@ -44,6 +44,10 @@ And these as switches:
                       Ed25519 public key, several separated by spaces. With
                       them a device can belong to an account, see
                       docs/pairing.md
+  update-keys         the keys update metadata is signed with, written like
+                      pairing-keys. With them the client gets its updates from
+                      the API server, see docs/update-channel.md
+  update-hours        hours of the day in which it updates itself: 2-5
 
 sign --default KEY=VALUE adds a fixed setting the config does not set itself;
 a build uses it to name its own source.
@@ -65,12 +69,14 @@ SEED_ENV = "CUSTOM_CLIENT_ED25519_SEED"
 PUBLIC_KEY_ENV = "CUSTOM_CLIENT_ED25519_PUBLIC_KEY"
 CONFIG_ENV = "CUSTOM_CLIENT_CONFIG"
 SIGNATURE_SIZE = 64
+PASSWORD_KEYS = ("password", "salt")
 SETTINGS_KEYS = ("default-settings", "override-settings")
 APP_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\Z")
 URL_KEYS = ("source-url", "privacy-url", "website-url")
 URL_PATTERN = re.compile(r"https://[^\s\"<>\\]+\Z")
 MANUFACTURER_PATTERN = re.compile(r"[^\s\"<>\\&|^%](?:[^\"<>\\&|^%\x00-\x1f]*)\Z")
 PAIRING_KID_PATTERN = re.compile(r"[A-Za-z0-9_-]+\Z")
+UPDATE_HOURS_PATTERN = re.compile(r"([0-9]{1,2})-([0-9]{1,2})\Z")
 # The id a device signs with.
 PAIRING_KID_OF_DEVICES = "dev"
 
@@ -133,17 +139,23 @@ def validate_config(config):
     if not MANUFACTURER_PATTERN.match(config.get("manufacturer", "x")):
         fail("manufacturer must be plain text")
     if "pairing-keys" in config:
-        validate_pairing_keys(config["pairing-keys"])
+        validate_keys("pairing-keys", config["pairing-keys"])
+    if "update-keys" in config:
+        validate_keys("update-keys", config["update-keys"])
+    if "update-hours" in config:
+        hours = UPDATE_HOURS_PATTERN.match(config["update-hours"])
+        if not hours or hours[1] == hours[2] or max(map(int, hours.groups())) > 24:
+            fail("update-hours must be two hours of the day like 2-5")
 
 
-def validate_pairing_keys(keys):
+def validate_keys(setting, keys):
     if not keys.split():
-        fail("pairing-keys names no key")
+        fail(f"{setting} names no key")
     for entry in keys.split():
         kid, _, key = entry.partition(":")
         if not PAIRING_KID_PATTERN.match(kid) or kid == PAIRING_KID_OF_DEVICES:
-            fail("pairing-keys must consist of <kid>:<base64>")
-        decode_key(f"pairing key {kid}", key, 32)
+            fail(f"{setting} must consist of <kid>:<base64>")
+        decode_key(f"{setting} {kid}", key, 32)
 
 
 def load_config(path):
@@ -179,9 +191,19 @@ def command_sign(args):
     apply_defaults(config, args.default)
     private_key = ed25519.Ed25519PrivateKey.from_private_bytes(decode_env(SEED_ENV, 32))
     check_derived_key(private_key)
+    write_signed(config, private_key, args.output)
+    if args.update_output:
+        # An empty password stays: it ends the one the installations have.
+        if config.get("password"):
+            for key in PASSWORD_KEYS:
+                config.pop(key, None)
+        write_signed(config, private_key, args.update_output)
+
+
+def write_signed(config, private_key, path):
     message = json.dumps(config, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     signed = private_key.sign(message) + message
-    output = Path(args.output)
+    output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(base64.b64encode(signed))
     print(f"wrote {output}")
@@ -248,6 +270,8 @@ def build_parser():
     sign.add_argument("--default", action="append", default=[], metavar="KEY=VALUE",
                       help="fixed setting to add unless the config sets it")
     sign.add_argument("--output", required=True, help="path of custom.txt")
+    sign.add_argument("--update-output", help="path of a second one without the preset password, for "
+                                              "the packages of an update channel")
     sign.set_defaults(function=command_sign)
 
     verify = commands.add_parser("verify", help=f"check custom.txt against {PUBLIC_KEY_ENV}")

@@ -159,7 +159,7 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
     }
 
     let mut last_check_time = Instant::now();
-    let mut check_interval = DUR_ONE_DAY;
+    let mut check_interval = next_check();
     loop {
         let recv_res = rx_msg.recv_timeout(check_interval);
         match &recv_res {
@@ -178,11 +178,19 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
                     check_interval = RETRY_INTERVAL;
                 } else {
                     last_check_time = Instant::now();
-                    check_interval = DUR_ONE_DAY;
+                    check_interval = next_check();
                 }
             }
             Ok(UpdateMsg::Exit) => break,
         }
+    }
+}
+
+fn next_check() -> Duration {
+    if crate::update_channel::is_waiting() {
+        RETRY_INTERVAL
+    } else {
+        DUR_ONE_DAY
     }
 }
 
@@ -203,6 +211,9 @@ fn check_update(manually: bool) -> ResultType<()> {
     do_check_software_update()?;
 
     let update_url = crate::common::SOFTWARE_UPDATE_URL.lock().unwrap().clone();
+    if !manually && !crate::update_channel::may_update_now(&update_url) {
+        return Ok(());
+    }
     if update_url.is_empty() {
         log::debug!("No update available.");
     } else {
@@ -230,6 +241,7 @@ fn check_update(manually: bool) -> ResultType<()> {
         // No need to care about the downloaded file here, because it's rare case that the `conns` are empty
         // before the download, but not empty after the download.
         if has_no_active_conns() {
+            crate::update_channel::note_installation();
             #[cfg(target_os = "windows")]
             update_new_version(update_msi, version, &file_path, &artifact.sha256);
             #[cfg(target_os = "macos")]

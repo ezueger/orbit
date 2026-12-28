@@ -82,6 +82,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildLeftPane(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
+    // Below the pairing, the offer of an update would be out of sight in a small window.
+    pairingBoard({required bool below}) => Obx(() =>
+        stateGlobal.updateUrl.value.isNotEmpty == below
+            ? buildPairingBoard(context)
+            : const Offstage());
     final children = <Widget>[
       if (!isOutgoingOnly) buildPresetPasswordWarning(),
       if (bind.isCustomClient())
@@ -96,7 +101,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
-      if (!isOutgoingOnly) buildPairingBoard(context),
+      if (!isOutgoingOnly) pairingBoard(below: false),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -115,6 +120,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           }
         },
       ),
+      if (!isOutgoingOnly) pairingBoard(below: true).marginOnly(top: 13),
     ];
     if (isIncomingOnly) {
       children.addAll([
@@ -140,14 +146,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           children: [
             Column(
               children: [
-                SingleChildScrollView(
-                  controller: _leftPaneScrollController,
-                  child: Column(
-                    key: _childKey,
-                    children: children,
+                Flexible(
+                  child: SingleChildScrollView(
+                    controller: _leftPaneScrollController,
+                    child: Column(
+                      key: _childKey,
+                      children: children,
+                    ),
                   ),
                 ),
-                Expanded(child: Container())
               ],
             ),
             if (isOutgoingOnly)
@@ -544,14 +551,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         await start_service(true);
       });
     }
-    if (!bind.isCustomClient() &&
+    final isCustomClient = bind.isCustomClient();
+    // An installed custom client that updates itself has nothing to offer.
+    final updatesItself = isWindows &&
+        bind.mainIsInstalled() &&
+        mainGetBoolOptionSync(kOptionAllowAutoUpdate);
+    if ((isCustomClient
+            ? !updatesItself
+            : bind.mainUriPrefixSync().contains('rustdesk')) &&
         updateUrl.isNotEmpty &&
-        !isCardClosed &&
-        bind.mainUriPrefixSync().contains('rustdesk')) {
-      final isToUpdate = (isWindows || isMacOS) && bind.mainIsInstalled();
+        !isCardClosed) {
+      final isToUpdate = (isWindows || (isMacOS && !isCustomClient)) &&
+          bind.mainIsInstalled();
       String btnText = isToUpdate ? 'Update' : 'Download';
       GestureTapCallback onPressed = () async {
-        final Uri url = Uri.parse('https://rustdesk.com/download');
+        final Uri url = Uri.parse(
+            isCustomClient ? updateUrl : 'https://rustdesk.com/download');
         await launchUrl(url);
       };
       if (isToUpdate) {
@@ -565,8 +580,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           btnText,
           onPressed,
           closeButton: true,
-          help: isToUpdate ? 'Changelog' : null,
-          link: isToUpdate
+          help: isToUpdate && !isCustomClient ? 'Changelog' : null,
+          link: isToUpdate && !isCustomClient
               ? 'https://github.com/rustdesk/rustdesk/releases/tag/${bind.mainGetNewVersion()}'
               : null);
     }

@@ -60,13 +60,15 @@ jobs:
             defaults+=(--default "manufacturer=$CUSTOM_CLIENT_MANUFACTURER")
           fi
           python res/custom-client/generate_custom_client.py sign "${defaults[@]}" \
-            --output custom-client/custom.txt
+            --output custom-client/custom.txt --update-output custom-client/custom-update.txt
           python res/custom-client/generate_custom_client.py verify --input custom-client/custom.txt
 
       - name: Upload custom client config
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: custom-client-config
-          path: custom-client/custom.txt
+          path: |
+            custom-client/custom.txt
+            custom-client/custom-update.txt
           if-no-files-found: error
           retention-days: 1

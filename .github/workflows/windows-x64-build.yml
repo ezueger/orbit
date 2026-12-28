@@ -27,6 +27,11 @@ on:
         description: "Custom client config to ship: <NAME> of the secret CUSTOM_CLIENT_CONFIG_<NAME>. Empty builds the stock client."
         type: string
         default: ""
+      revision:
+        description: "2 makes 1.5.5-2 of 1.5.5: the number of the build for its update channel"
+        type: choice
+        options: ["", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        default: ""
 
 permissions:
   contents: read
@@ -40,7 +45,9 @@ env:
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "1.5.5"
+  VERSION: "1.5.5${{ inputs.revision && format('-{0}', inputs.revision) }}"
+  # Read by build.rs and build.py.
+  BUILD_REVISION: ${{ inputs.revision }}
   # Compiled into the client as the key it verifies custom.txt with.
   CUSTOM_CLIENT_ED25519_PUBLIC_KEY: ${{ vars.CUSTOM_CLIENT_ED25519_PUBLIC_KEY }}
   CUSTOM_CLIENT_MANUFACTURER: ${{ vars.CUSTOM_CLIENT_MANUFACTURER }}

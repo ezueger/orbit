@@ -871,5 +871,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Shared in the team", "Im Team geteilt"),
         ("None of these devices is online.", "Keines dieser Geräte ist gerade online."),
         ("All of these devices are online.", "Alle diese Geräte sind online."),
+        ("Host name", "Computername"),
+        ("Operating system", "Betriebssystem"),
+        ("Processor", "Prozessor"),
+        ("Memory", "Arbeitsspeicher"),
+        ("Easy access since", "Einfacher Zugriff seit"),
+        ("Permanent password", "Permanentes Passwort"),
+        ("First seen", "Zuerst gesehen"),
+        ("Last seen", "Zuletzt gesehen"),
+        ("Yes", "Ja"),
+        ("No", "Nein"),
     ].iter().cloned().collect();
 }

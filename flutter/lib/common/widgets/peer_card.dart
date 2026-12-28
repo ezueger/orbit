@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
+import 'package:flutter_hbb/common/widgets/peer_properties.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -572,7 +573,11 @@ abstract class BasePeerCard extends StatelessWidget {
 
   Future<List<mod_menu.PopupMenuEntry<String>>> _buildPopupMenuEntry(
           BuildContext context) async =>
-      (await _buildMenuItems(context))
+      [
+        ...await _buildMenuItems(context),
+        MenuEntryDivider<String>(),
+        _propertiesAction(),
+      ]
           .map((e) => e.build(
               context,
               const MenuConfig(
@@ -616,6 +621,21 @@ abstract class BasePeerCard extends StatelessWidget {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
     return menuItems;
+  }
+
+  MenuEntryBase<String> _propertiesAction() {
+    return MenuEntryButton<String>(
+      childBuilder: (TextStyle? style) => Text(
+        translate('Properties'),
+        style: style,
+      ),
+      proc: () => peerPropertiesDialog(peer, onChanged: () {
+        _update();
+        if (tab != PeerTabIndex.group) gFFI.groupModel.pull();
+      }),
+      padding: menuPadding,
+      dismissOnClicked: true,
+    );
   }
 
   MenuEntryButton<String> _connectCommonAction(

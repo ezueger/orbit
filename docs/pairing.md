@@ -147,6 +147,30 @@ only paired again (`renew`) keeps its name: the client shows it and sends none.
 In the same list `device_group_names` may hold several device groups, for example one for the devices of the user and one
 for those shared with others. The client shows the device in all of them. Without it `device_group_name` counts.
 
+### The properties
+
+The menu of a device in the lists ends with its properties. A client that is signed in asks for them with
+`POST /api/orbit/device` and `{"id"}`:
+
+```json
+{
+  "name": "Left", "may_change": true, "team": "ACME", "shared_with_team": true,
+  "details": [
+    { "name": "Operating system", "value": "Windows 11 Pro" },
+    { "name": "Permanent password", "value": true },
+    { "name": "Last seen", "time": 1798495200 }
+  ]
+}
+```
+
+- `details` are shown one below the other as they come. `value` is a text, or `true` or `false` for yes and no, `time` is in
+  Unix seconds. The names are translated if the client knows them.
+- `team` is the team the owner shares the device with or, for the owner, could share it with. `null` without one.
+- With `may_change` the name and the sharing can be changed: `POST /api/orbit/device/change` with `{"id", "name",
+  "share_with_team"}`, only what has changed. The answer is the same as above.
+- A refusal has a `message`. If the server does not know the device or the request, the client shows what stands in
+  its list.
+
 ### At the device
 
 A device that belongs to nobody offers the pairing in its main window. Whoever can unlock the security

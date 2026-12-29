@@ -717,9 +717,11 @@ class FileController {
         }
       }
 
+      // Not the folder shown: a dropped item can come from elsewhere.
+      final fromPath = PathUtil.dirname(item.path, options.value.isWindows);
       final dirs = paths.map((path) {
-        return PathUtil.getOtherSidePath(directory.value.path, path,
-            options.value.isWindows, toPath, isWindows);
+        return PathUtil.getOtherSidePath(
+            fromPath, path, options.value.isWindows, toPath, isWindows);
       });
 
       for (var dir in dirs) {

@@ -407,16 +407,17 @@ class _FileManagerPageState extends State<FileManagerPage>
       // ignore local
       return;
     }
-    final items = SelectedItems(isLocal: false);
+    final items = SelectedItems(isLocal: true);
     for (var file in details.files) {
-      final f = File(file.path);
+      final isDirectory = FileSystemEntity.isDirectorySync(file.path);
       items.add(Entry()
         ..path = file.path
         ..name = file.name
-        ..size = FileSystemEntity.isDirectorySync(f.path) ? 0 : f.lengthSync());
+        ..entryType = isDirectory ? 0 : 4
+        ..size = isDirectory ? 0 : File(file.path).lengthSync());
     }
-    final otherSideData = model.localController.directoryData();
-    model.remoteController.sendFiles(items, otherSideData);
+    final otherSideData = model.remoteController.directoryData();
+    model.localController.sendFiles(items, otherSideData);
   }
 }
 

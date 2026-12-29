@@ -204,8 +204,7 @@ class _PeerTabPageState extends State<PeerTabPage>
       }
     }
     return Expanded(
-        child: child.marginSymmetric(
-            vertical: (isDesktop || isWebDesktop) ? 12.0 : 6.0));
+        child: child.marginSymmetric(vertical: 6.0));
   }
 
   Widget _createRefresh(

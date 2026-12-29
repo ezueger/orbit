@@ -32,6 +32,8 @@ class UserPayload {
   String? verifier;
   UserStatus status;
   bool isAdmin = false;
+  String plan = '';
+  String profileUrl = '';
 
   UserPayload.fromJson(Map<String, dynamic> json)
       : name = json['name'] ?? '',
@@ -45,7 +47,9 @@ class UserPayload {
             : json['status'] == -1
                 ? UserStatus.kUnverified
                 : UserStatus.kNormal,
-        isAdmin = json['is_admin'] == true;
+        isAdmin = json['is_admin'] == true,
+        plan = json['plan'] ?? '',
+        profileUrl = json['profile_url'] ?? '';
 
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> map = {
@@ -57,6 +61,8 @@ class UserPayload {
           : status == UserStatus.kUnverified
               ? -1
               : 1,
+      'plan': plan,
+      'profile_url': profileUrl,
     };
     return map;
   }

@@ -96,6 +96,10 @@ pub struct UserPayload {
     pub is_admin: bool,
     #[serde(default)]
     pub third_auth_type: Option<String>,
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub profile_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -19,6 +19,8 @@ class UserModel {
   final RxString userName = ''.obs;
   final RxString displayName = ''.obs;
   final RxString avatar = ''.obs;
+  final RxString plan = ''.obs;
+  final RxString profileUrl = ''.obs;
   final RxBool isAdmin = false.obs;
   final RxString networkError = ''.obs;
   // True when networkError carries a server-reported error rather than a
@@ -155,6 +157,8 @@ class UserModel {
       userName.value = (userInfo['name'] ?? '').toString();
       displayName.value = (userInfo['display_name'] ?? '').toString();
       avatar.value = (userInfo['avatar'] ?? '').toString();
+      plan.value = (userInfo['plan'] ?? '').toString();
+      profileUrl.value = (userInfo['profile_url'] ?? '').toString();
     }
   }
 
@@ -169,12 +173,16 @@ class UserModel {
     userName.value = '';
     displayName.value = '';
     avatar.value = '';
+    plan.value = '';
+    profileUrl.value = '';
   }
 
   _parseAndUpdateUser(UserPayload user) {
     userName.value = user.name;
     displayName.value = user.displayName;
     avatar.value = user.avatar;
+    plan.value = user.plan;
+    profileUrl.value = user.profileUrl;
     isAdmin.value = user.isAdmin;
     bind.mainSetLocalOption(key: 'user_info', value: jsonEncode(user));
     if (isWeb) {

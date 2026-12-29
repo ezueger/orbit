@@ -880,6 +880,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("No folder", "Ohne Ordner"),
         ("Stop sharing with team", "Nicht mehr mit dem Team teilen"),
         ("Manage online", "Online verwalten"),
+        ("Plan", "Plan"),
+        ("Profile", "Profil"),
         ("Every member of the team can then open this device without a password.", "Dann kann jedes Mitglied des Teams dieses Gerät ohne Passwort öffnen."),
         ("The other members of the team can then no longer open this device. A running session ends.", "Die anderen Mitglieder des Teams können dieses Gerät dann nicht mehr öffnen. Eine laufende Sitzung endet."),
         ("Every member of the team then sees this contact.", "Dann sieht jedes Mitglied des Teams diesen Kontakt."),

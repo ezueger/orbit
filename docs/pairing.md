@@ -147,6 +147,12 @@ only paired again (`renew`) keeps its name: the client shows it and sends none.
 In the same list `device_group_names` may hold several device groups, for example one for the devices of the user and one
 for those shared with others. The client shows the device in all of them. Without it `device_group_name` counts.
 
+### The account
+
+The user object of the sign-in and of `/api/currentUser` may have two more texts for the menu next to the window buttons:
+`plan`, shown as it is, and `profile_url`, the page of the server for the account. It is opened in the browser, and only
+with `https`. Without them the menu shows the name of the account and the way to sign out.
+
 ### The properties
 
 The menu of a device in the lists ends with its properties. A client that is signed in asks for them with

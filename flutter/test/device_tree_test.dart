@@ -101,7 +101,12 @@ class _Server {
           {bool own = true, String place = 'own', String folder = ''}) =>
       {
         'id': id,
-        'info': {'name': name, 'hostname': 'PC-$id', 'os': 'windows'},
+        'info': {
+          'name': name,
+          'hostname': 'PC-$id',
+          'username': 'user-$id',
+          'os': 'windows'
+        },
         'own': own,
         'place': place,
         'folder': folder,
@@ -460,10 +465,11 @@ void main() {
     await tester.tap(line('Left'));
     await settle(tester);
     expect(shown('111 111 111'), findsOneWidget);
-    // Where it is, and the system without its number.
+    // Where it is, what the computer is called and who uses it.
     expect(shown('Dome'), findsOneWidget);
-    expect(shown('Windows 11 Pro'), findsOneWidget);
-    for (final text in ['Memory', '16 GB', 'Last seen', 'Host name']) {
+    expect(shown('PC-111111111'), findsOneWidget);
+    expect(shown('user-111111111'), findsOneWidget);
+    for (final text in ['Memory', '16 GB', 'Last seen', 'Operating system']) {
       expect(shown(text), findsNothing, reason: text);
     }
 

@@ -164,8 +164,8 @@ The menu of a device in the lists ends with its properties. A client that is sig
 ```
 
 - `details` are shown one below the other as they come. `value` is a text, or `true` or `false` for yes and no, `time` is in
-  Unix seconds. The names are translated if the client knows them. Next to the folders stand only `Owner`, `Operating system`
-  up to its first comma and, while the device is offline, `Last seen`.
+  Unix seconds. The names are translated if the client knows them. Next to the folders stand only `Owner` and, while
+  the device is offline, `Last seen`, together with `hostname` and `username` from the list of devices.
 - `team` is the team the owner shares the device with or, for the owner, could share it with. `null` without one.
 - With `may_change` the name and the sharing can be changed: `POST /api/orbit/device/change` with `{"id", "name",
   "share_with_team"}`, only what has changed. The answer is the same as above.
@@ -213,7 +213,7 @@ The client asks before a device or a contact changes its place. What is allowed 
 
 ### At the device
 
-A device that belongs to nobody offers the pairing in its main window. Whoever can unlock the security
+A device that belongs to nobody offers the pairing in its main window, on Windows only once the program is installed. Whoever can unlock the security
 settings and has an account pairs it with the same two calls, without a session. Somebody who is not signed in
 signs in for this one step, and the client signs out again whatever comes of it (`temporary-sign-in` in the
 local options, which the next start obeys if the program ends before). Signing out ends the token at the server.

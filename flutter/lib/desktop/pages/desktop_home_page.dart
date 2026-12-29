@@ -418,6 +418,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           !bind.isDisableAccount();
       final canRelease =
           status['can_release'] == true && !bind.isDisableSettings();
+      // Easy access is for a device that can be reached at any time, so installing comes first.
+      if (_offersInstall && owner == null && awaits == null && !canRelease) {
+        return const Offstage();
+      }
       // Whoever controls the device could click here too. The service refuses it as well.
       final controlled = stateGlobal.videoConnCount.value > 0;
       Widget action(IconData icon, String label, VoidCallback onTap,
@@ -555,7 +559,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   bool get _offersInstall =>
-      isWindows && !bind.isDisableInstallation() && !bind.mainIsInstalled();
+      isWindows &&
+      !bind.isDisableInstallation() &&
+      !bind.mainIsInstalled() &&
+      bind.mainGetBuildinOption(key: kOptionHideHelpCards) != 'Y';
 
   Widget buildHelpCards(String updateUrl) {
     if (isWindows &&

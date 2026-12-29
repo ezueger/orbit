@@ -225,8 +225,6 @@ class _PeerDetailsState extends State<PeerDetails> {
     final hintColor = Theme.of(context).hintColor;
     final where = gFFI.groupModel.tree.whereIs(peer);
     final folder = where?.$2?.name ?? '';
-    // The number behind the name of a system says nothing here.
-    final system = _known('Operating system').split(',').first;
     final content =
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -269,7 +267,8 @@ class _PeerDetailsState extends State<PeerDetails> {
       else
         _fact('My devices', folder),
       if (!peer.own) _fact('Owner', _known('Owner')),
-      _fact('Operating system', system.isEmpty ? peer.platform : system),
+      _fact('Host name', peer.hostname),
+      _fact('Username', peer.username),
       if (!peer.online) _fact('Last seen', _known('Last seen')),
     ]);
     return Align(

@@ -21,6 +21,36 @@ const std::vector<std::string> parameters_white_list = {"--install", "--cm"};
 
 const wchar_t* getWindowClassName();
 
+// The executable file a process runs, empty if it cannot be read.
+static std::wstring GetExecutablePath(HANDLE process) {
+  wchar_t path[1024] = {0};
+  DWORD length = 1024;
+  return ::QueryFullProcessImageNameW(process, 0, path, &length)
+             ? std::wstring(path, length)
+             : std::wstring();
+}
+
+// Whether the window belongs to another executable file than this one, such as
+// the installed version while this one is a download that is meant to update it.
+static bool IsWindowOfAnotherExecutable(HWND hwnd) {
+  if (hwnd == NULL) {
+    return false;
+  }
+  DWORD pid = 0;
+  ::GetWindowThreadProcessId(hwnd, &pid);
+  HANDLE process =
+      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (process == NULL) {
+    return false;
+  }
+  const std::wstring other = GetExecutablePath(process);
+  ::CloseHandle(process);
+  const std::wstring own = GetExecutablePath(::GetCurrentProcess());
+  return !other.empty() && !own.empty() &&
+         ::CompareStringOrdinal(own.c_str(), -1, other.c_str(), -1, TRUE) !=
+             CSTR_EQUAL;
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command)
 {
@@ -95,6 +125,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Uri links dispatch
   HWND hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
+  if (command_line_arguments.empty()) {
+    // Showing the window of another version instead would hide this one.
+    while (IsWindowOfAnotherExecutable(hwnd)) {
+      hwnd = ::FindWindowExW(NULL, hwnd, getWindowClassName(),
+                             app_name.c_str());
+    }
+  }
   if (hwnd != NULL) {
     // Allow multiple flutter instances when being executed by parameters
     // contained in whitelists.

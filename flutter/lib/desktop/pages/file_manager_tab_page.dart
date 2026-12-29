@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/desktop/pages/file_manager_page.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
@@ -59,8 +60,12 @@ class _FileManagerTabPageState extends State<FileManagerTabPage> {
           tabController: tabController,
           forceRelay: params['forceRelay'],
           connToken: params['connToken'],
+          droppedFiles: _droppedFiles(params),
         )));
   }
+
+  static List<String>? _droppedFiles(Map<String, dynamic> params) =>
+      (params['droppedFiles'] as List?)?.cast<String>();
 
   @override
   void initState() {
@@ -74,6 +79,13 @@ class _FileManagerTabPageState extends State<FileManagerTabPage> {
         final args = jsonDecode(call.arguments);
         final id = args['id'];
         windowOnTop(windowId());
+        final droppedFiles = _droppedFiles(args);
+        // A tab that is open already keeps its page and its session.
+        if (droppedFiles != null && Get.isRegistered<FFI>(tag: 'ft_$id')) {
+          Get.find<FFI>(tag: 'ft_$id')
+              .fileModel
+              .sendToDesktop(localItems(droppedFiles));
+        }
         tabController.add(TabInfo(
             key: id,
             label: id,
@@ -97,6 +109,7 @@ class _FileManagerTabPageState extends State<FileManagerTabPage> {
               tabController: tabController,
               forceRelay: args['forceRelay'],
               connToken: args['connToken'],
+              droppedFiles: droppedFiles,
             )));
       } else if (call.method == "onDestroy") {
         tabController.clear();

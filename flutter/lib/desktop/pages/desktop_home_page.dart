@@ -952,6 +952,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           connToken: call.arguments['connToken'],
           loginMethod: call.arguments['loginMethod'] ?? '',
         );
+      } else if (call.method == kWindowEventDroppedFiles) {
+        await rustDeskWinManager.newFileTransfer(
+          call.arguments['id'],
+          loginMethod: call.arguments['loginMethod'] ?? '',
+          forceRelay: call.arguments['forceRelay'],
+          connToken: call.arguments['connToken'],
+          droppedFiles: call.arguments['files'].cast<String>(),
+        );
       } else if (call.method == kWindowEventMcpControlTakenOver) {
         final args = call.arguments;
         if (args is Map &&

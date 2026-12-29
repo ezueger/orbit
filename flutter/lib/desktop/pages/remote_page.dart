@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,7 @@ import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../common/shared_state.dart';
 import '../../utils/image.dart';
+import '../../utils/multi_window_manager.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
@@ -850,7 +852,35 @@ class _RemotePageState extends State<RemotePage>
           ChangeNotifierProvider.value(value: _ffi.cursorModel),
           ChangeNotifierProvider.value(value: _ffi.canvasModel),
           ChangeNotifierProvider.value(value: _ffi.recordingModel),
-        ], child: buildBody(context)));
+        ],
+            child: DropTarget(
+                enable: !isWeb,
+                onDragDone: (detail) => _sendDroppedFiles(
+                    detail.files.map((file) => file.path).toList()),
+                child: buildBody(context))));
+  }
+
+  /// A session cannot take files itself: a file transfer to the same peer
+  /// sends them to the desktop folder there.
+  void _sendDroppedFiles(List<String> files) {
+    if (files.isEmpty ||
+        _ffi.ffiModel.pi.isSet.isFalse ||
+        widget.tabController?.isShown(widget.id) == false) {
+      return;
+    }
+    if (_ffi.ffiModel.permissions['file'] == false) {
+      showToast(translate('No permission of file transfer'));
+      return;
+    }
+    rustDeskWinManager.call(WindowType.Main, kWindowEventDroppedFiles, {
+      'id': widget.id,
+      'files': files,
+      'forceRelay': widget.forceRelay,
+      'connToken': bind.sessionGetConnToken(sessionId: sessionId),
+      'loginMethod': bind.sessionGetCommonSync(
+              sessionId: sessionId, key: 'login_method', param: '') ??
+          '',
+    });
   }
 
   void enterView(PointerEnterEvent evt) {

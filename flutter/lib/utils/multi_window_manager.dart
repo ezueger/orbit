@@ -232,6 +232,7 @@ class RustDeskMultiWindowManager {
     bool? isSharedPassword,
     String? connToken,
     String? sessionId,
+    List<String>? droppedFiles,
   }) async {
     var params = {
       "type": type.index,
@@ -251,6 +252,9 @@ class RustDeskMultiWindowManager {
     }
     if (connToken != null) {
       params['connToken'] = connToken;
+    }
+    if (droppedFiles != null) {
+      params['droppedFiles'] = droppedFiles;
     }
     if (loginMethod.isNotEmpty) {
       params['loginMethod'] = loginMethod;
@@ -303,6 +307,7 @@ class RustDeskMultiWindowManager {
     bool? isSharedPassword,
     bool? forceRelay,
     String? connToken,
+    List<String>? droppedFiles,
   }) async {
     return await newSession(
       WindowType.FileTransfer,
@@ -314,6 +319,7 @@ class RustDeskMultiWindowManager {
       forceRelay: forceRelay,
       isSharedPassword: isSharedPassword,
       connToken: connToken,
+      droppedFiles: droppedFiles,
     );
   }
 

@@ -106,6 +106,11 @@ class DesktopTabController {
 
   int get length => state.value.tabs.length;
 
+  /// Whether the tab with [key] is the one on screen. A drop target of the
+  /// others hears of a drop as well.
+  bool isShown(String key) =>
+      state.value.tabs.isNotEmpty && state.value.selectedTabInfo.key == key;
+
   void add(TabInfo tab) {
     if (!isDesktop) return;
     final index = state.value.tabs.indexWhere((e) => e.key == tab.key);

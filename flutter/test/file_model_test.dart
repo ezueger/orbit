@@ -283,6 +283,55 @@ void main() {
         ['a.txt', 'b.txt']);
   });
 
+  test('dropped files go to the desktop folder of the peer', () async {
+    Future<String> desktopOf(Map<String, List<String>> folders) {
+      late final FileFetcher fileFetcher;
+      fileFetcher = FileFetcher(
+        () => _sessionId,
+        readRemoteDirectory: (_, path, __) {
+          // An empty path is answered with the home folder.
+          final dir = path.isEmpty ? folders.keys.first : path;
+          fileFetcher.tryCompleteTask(
+              jsonEncode({
+                'id': 0,
+                'path': dir,
+                'entries': [
+                  for (final name in folders[dir] ?? [])
+                    {
+                      'entry_type': name.endsWith('.txt') ? 4 : 0,
+                      'modified_time': 0,
+                      'name': name,
+                      'size': 0
+                    },
+                ],
+              }),
+              'false');
+          return Future<void>.value();
+        },
+      );
+      final controller = _createController(fileFetcher);
+      controller.options.value.isWindows =
+          folders.keys.first.startsWith('C:');
+      return controller.desktopPath();
+    }
+
+    expect(
+        await desktopOf({
+          r'C:\Users\me': ['Documents', 'Desktop', 'OneDrive'],
+          r'C:\Users\me\OneDrive': ['Desktop'],
+        }),
+        r'C:\Users\me\Desktop');
+    expect(
+        await desktopOf({
+          r'C:\Users\me': ['Documents', 'OneDrive', 'OneDrive - Company'],
+          r'C:\Users\me\OneDrive': [],
+          r'C:\Users\me\OneDrive - Company': ['Desktop'],
+        }),
+        r'C:\Users\me\OneDrive - Company\Desktop');
+    expect(await desktopOf({'/home/me': ['Desktop']}), '/home/me/Desktop');
+    expect(await desktopOf({'/home/me': ['desktop.txt']}), '/home/me');
+  });
+
   test('a fast remote response is matched after registration', () async {
     late final FileFetcher fileFetcher;
     fileFetcher = FileFetcher(

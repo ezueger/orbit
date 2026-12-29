@@ -98,11 +98,43 @@ class FileModel {
     evtLoop = FileDialogEventLoop();
   }
 
+  // Files dropped on the remote desktop, until the session can take them.
+  final _dropped = SelectedItems(isLocal: true);
+  bool _ready = false;
+
   Future<void> onReady() async {
     fileFetcher.beginRemoteSession();
     await evtLoop.onReady();
     if (!isWeb) await localController.onReady();
     await remoteController.onReady();
+    _ready = true;
+    await _sendDropped();
+  }
+
+  /// Sends [items] of this computer to the desktop folder at the peer, once
+  /// the session is ready.
+  Future<void> sendToDesktop(SelectedItems items) async {
+    items.items.forEach(_dropped.add);
+    if (_ready) await _sendDropped();
+  }
+
+  Future<void> _sendDropped() async {
+    if (_dropped.items.isEmpty) return;
+    final items = SelectedItems(isLocal: true);
+    _dropped.items.forEach(items.add);
+    _dropped.clear();
+    try {
+      final desktop = await remoteController.desktopPath();
+      // Shows where the files go. Empty folders are created in the open one.
+      await remoteController.openDirectory(desktop);
+      await localController.sendFiles(
+          items,
+          DirectoryData(FileDirectory()..path = desktop,
+              remoteController.options.value));
+    } catch (e) {
+      debugPrint("Failed to send dropped files: $e");
+      showToast('$e');
+    }
   }
 
   // Once per file transfer session, not in onReady, so a reconnect keeps
@@ -595,6 +627,35 @@ class FileController {
     }
     homePath = "";
     openDirectory(homePath);
+  }
+
+  /// The desktop folder of the user, or the home folder if there is none.
+  Future<String> desktopPath() async {
+    final isWindows = options.value.isWindows;
+    String? desktopIn(FileDirectory dir) {
+      for (final e in dir.entries) {
+        if (e.isDirectory && e.name.toLowerCase() == 'desktop') {
+          return PathUtil.join(dir.path, e.name, isWindows);
+        }
+      }
+      return null;
+    }
+
+    final home = await fileFetcher.fetchDirectory("", isLocal, true);
+    var desktop = desktopIn(home);
+    if (desktop == null && isWindows) {
+      // OneDrive can have moved it into its own folder.
+      for (final e in home.entries) {
+        if (!e.isDirectory || !e.name.startsWith('OneDrive')) continue;
+        try {
+          desktop ??= desktopIn(await fileFetcher.fetchDirectory(
+              PathUtil.join(home.path, e.name, isWindows), isLocal, true));
+        } catch (err) {
+          debugPrint("Failed to read ${e.name}: $err");
+        }
+      }
+    }
+    return desktop ?? home.path;
   }
 
   void goBack() {

@@ -51,6 +51,27 @@ enum MouseFocusScope {
   none
 }
 
+/// The files and folders of this computer at [paths].
+SelectedItems localItems(Iterable<String> paths) {
+  final items = SelectedItems(isLocal: true);
+  for (final path in paths) {
+    final name = PathUtil.split(path, isWindows).last;
+    final type = FileSystemEntity.typeSync(path);
+    // Neither a whole drive nor what is gone by now.
+    if (type == FileSystemEntityType.notFound ||
+        !PathUtil.validName(name, isWindows)) {
+      continue;
+    }
+    final isDirectory = type == FileSystemEntityType.directory;
+    items.add(Entry()
+      ..path = path
+      ..name = name
+      ..entryType = isDirectory ? 0 : 4
+      ..size = isDirectory ? 0 : File(path).lengthSync());
+  }
+  return items;
+}
+
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
       {Key? key,
@@ -60,6 +81,7 @@ class FileManagerPage extends StatefulWidget {
       required this.isSharedPassword,
       this.tabController,
       this.connToken,
+      this.droppedFiles,
       this.forceRelay})
       : super(key: key);
   final String id;
@@ -68,6 +90,9 @@ class FileManagerPage extends StatefulWidget {
   final bool? isSharedPassword;
   final bool? forceRelay;
   final String? connToken;
+
+  /// Sent to the desktop folder at the peer as soon as it is connected.
+  final List<String>? droppedFiles;
   final DesktopTabController? tabController;
   final SimpleWrapper<State<FileManagerPage>?> _lastState = SimpleWrapper(null);
 
@@ -106,6 +131,8 @@ class _FileManagerPageState extends State<FileManagerPage>
         isSharedPassword: widget.isSharedPassword,
         connToken: widget.connToken,
         forceRelay: widget.forceRelay);
+    final droppedFiles = widget.droppedFiles;
+    if (droppedFiles != null) model.sendToDesktop(localItems(droppedFiles));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ffi.dialogManager
           .showLoading(translate('Connecting...'), onCancel: closeConnection);
@@ -411,15 +438,8 @@ class _FileManagerPageState extends State<FileManagerPage>
       // ignore local
       return;
     }
-    final items = SelectedItems(isLocal: true);
-    for (var file in details.files) {
-      final isDirectory = FileSystemEntity.isDirectorySync(file.path);
-      items.add(Entry()
-        ..path = file.path
-        ..name = file.name
-        ..entryType = isDirectory ? 0 : 4
-        ..size = isDirectory ? 0 : File(file.path).lengthSync());
-    }
+    if (widget.tabController?.isShown(widget.id) == false) return;
+    final items = localItems(details.files.map((file) => file.path));
     final otherSideData = model.remoteController.directoryData();
     model.localController.sendFiles(items, otherSideData);
   }

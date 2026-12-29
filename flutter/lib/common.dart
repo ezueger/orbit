@@ -255,8 +255,10 @@ class MyTheme {
   static const Color accent80 = Color(0xAA0095DB);
   // A filled button under the mouse or pressed.
   static const Color accentHover = Color(0xFF007DB8);
-  // The other end of a gradient that starts with the accent.
-  static const Color accentDeep = Color(0xFF05429B);
+  // The other end of a gradient that starts with the accent, always diagonal.
+  static const Color accentEnd = Color(0xFF00A599);
+  // The box on the main window that asks for something.
+  static const Color notice = Color(0xFFFF386B);
   static const Color canvasColor = Color(0xFF212121);
   static const Color border = Color(0xFFCCCCCC);
   static const Color idColor = Color(0xFF00B6F0);
@@ -477,9 +479,9 @@ class MyTheme {
   static ThemeData darkTheme = ThemeData(
     useMaterial3: false,
     brightness: Brightness.dark,
-    hoverColor: Color.fromARGB(255, 45, 46, 53),
-    scaffoldBackgroundColor: Color(0xFF191C21),
-    dialogBackgroundColor: Color(0xFF191C21),
+    hoverColor: Color.fromARGB(255, 51, 51, 51),
+    scaffoldBackgroundColor: Color(0xFF212121),
+    dialogBackgroundColor: Color(0xFF212121),
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
     ),
@@ -489,14 +491,14 @@ class MyTheme {
         borderRadius: BorderRadius.circular(18.0),
         side: BorderSide(
           width: 1,
-          color: Color(0xFF22252A),
+          color: Color(0xFF2B2B2B),
         ),
       ),
     ),
     scrollbarTheme: scrollbarThemeDark,
     inputDecorationTheme: (isDesktop || isWebDesktop)
         ? InputDecorationTheme(
-            fillColor: Color(0xFF22252A),
+            fillColor: Color(0xFF2B2B2B),
             filled: true,
             isDense: true,
             border: OutlineInputBorder(
@@ -515,7 +517,7 @@ class MyTheme {
         color: accent80,
       ),
     ),
-    cardColor: Color(0xFF22252A),
+    cardColor: Color(0xFF2B2B2B),
     visualDensity: VisualDensity.adaptivePlatformDensity,
     tabBarTheme: const TabBarTheme(
       labelColor: Colors.white70,
@@ -549,7 +551,7 @@ class MyTheme {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: Color(0xFF22252A),
+        backgroundColor: Color(0xFF2B2B2B),
         side: BorderSide(color: Colors.white12, width: 0.5),
         disabledForegroundColor: Colors.white70,
         foregroundColor: Colors.white70,
@@ -568,7 +570,7 @@ class MyTheme {
     colorScheme: ColorScheme.dark(
       primary: accent,
       secondary: accent,
-      background: Color(0xFF22252A),
+      background: Color(0xFF2B2B2B),
     ),
     popupMenuTheme: PopupMenuThemeData(
         shape: RoundedRectangleBorder(

@@ -459,11 +459,11 @@ class _CmHeaderState extends State<_CmHeader>
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10.0),
         gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: [
             MyTheme.accent,
-            MyTheme.accentDeep,
+            MyTheme.accentEnd,
           ],
         ),
       ),

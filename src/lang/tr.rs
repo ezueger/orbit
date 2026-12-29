@@ -848,6 +848,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Access", "Erişim"),
         ("Team", ""),
         ("pairing_none_tip", ""),
+        ("install_to_be_reached_tip", "Bu cihaza her zaman erişilebilmesi için RustDesk'i yükleyin."),
         ("pairing_ended_tip", ""),
         ("End easy access", ""),
         ("pairing_end_tip", ""),

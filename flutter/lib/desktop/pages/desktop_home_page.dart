@@ -84,9 +84,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildLeftPane(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
-    // Below the pairing, the offer of an update would be out of sight in a small window.
+    // Below the pairing, the offer to update or to install would be out of sight in a small window.
     pairingBoard({required bool below}) => Obx(() =>
-        stateGlobal.updateUrl.value.isNotEmpty == below
+        (stateGlobal.updateUrl.value.isNotEmpty || _offersInstall) == below
             ? buildPairingBoard(context)
             : const Offstage());
     final children = <Widget>[
@@ -554,6 +554,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
+  bool get _offersInstall =>
+      isWindows && !bind.isDisableInstallation() && !bind.mainIsInstalled();
+
   Widget buildHelpCards(String updateUrl) {
     if (isWindows &&
         !bind.isDisableInstallation() &&
@@ -607,7 +610,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     if (isWindows && !bind.isDisableInstallation()) {
       if (!bind.mainIsInstalled()) {
         return buildInstallCard(
-            "", bind.isOutgoingOnly() ? "" : "install_tip", "Install",
+            "",
+            bind.isOutgoingOnly() ? "" : "install_to_be_reached_tip",
+            "Install",
             () async {
           await rustDeskWinManager.closeAllSubWindows();
           bind.mainGotoInstall();

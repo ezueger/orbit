@@ -304,6 +304,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_done_tip", "Easy access is granted."),
         ("pairing_access_over_tip", "Your access to this device has ended."),
         ("pairing_none_tip", "No account has easy access to this device."),
+        ("install_to_be_reached_tip", "Install RustDesk, so that this device can be reached at any time."),
         ("pairing_ended_tip", "Easy access was ended here. Until it is granted again, nobody gets in without a password."),
         ("pairing_end_tip", "End easy access? The owner, the owner's team and support no longer get in without a password. The preset password stays off. After that easy access is granted again here in the main window, or from a session that began with a permanent password set here."),
         ("pairing_here_tip", "Grant your account easy access to this device? From then on you get in without a password, and the preset password of this device is turned off for good."),

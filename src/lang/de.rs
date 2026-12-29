@@ -848,6 +848,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Access", "Zugriff für"),
         ("Team", "Team"),
         ("pairing_none_tip", "Kein Konto hat einfachen Zugriff auf dieses Gerät."),
+        ("install_to_be_reached_tip", "Installieren Sie RustDesk, damit dieses Gerät jederzeit erreichbar ist."),
         ("pairing_ended_tip", "Der einfache Zugriff wurde hier beendet. Bis er wieder gewährt wird, kommt niemand ohne Passwort hinein."),
         ("End easy access", "Einfachen Zugriff beenden"),
         ("pairing_end_tip", "Einfachen Zugriff beenden? Besitzer, Team und Support kommen dann nicht mehr ohne Passwort hinein. Das voreingestellte Passwort bleibt aus. Wieder gewähren lässt sich der einfache Zugriff danach hier im Hauptfenster oder aus einer Sitzung mit einem hier gesetzten permanenten Passwort."),

@@ -25,6 +25,15 @@ enum PeerUiType { grid, tile, list, line }
 
 final peerCardUiType = PeerUiType.grid.obs;
 
+/// The view to start with, from what is [stored]. On the desktop it is the slim list, also for whoever chose another one
+/// before there was the slim list. From then on it is the one that was [chosen].
+PeerUiType startingPeerUiType(String stored,
+    {required bool chosen, required bool desktop}) {
+  if (desktop && !chosen) return PeerUiType.line;
+  final index = int.tryParse(stored) ?? 0;
+  return PeerUiType.values.elementAtOrNull(index) ?? PeerUiType.list;
+}
+
 bool? hideUsernameOnCard;
 
 const double kPeerLineHeight = 26;
@@ -38,11 +47,11 @@ String peerLineName(Peer peer) => peer.alias.isNotEmpty
         : formatID(peer.id);
 
 /// The computer or phone in front of a name, grey while it is offline.
-Widget peerLineIcon(BuildContext context, Peer peer) => Icon(
+Widget peerLineIcon(BuildContext context, Peer peer, {double size = 15}) => Icon(
     peer.platform == kPeerPlatformAndroid
         ? Icons.smartphone_rounded
         : Icons.desktop_windows_outlined,
-    size: 15,
+    size: size,
     color: peerLineIconColor(context, peer));
 
 Color peerLineIconColor(BuildContext context, Peer peer) =>

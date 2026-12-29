@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/models/device_tree_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -173,7 +174,8 @@ List<Widget> _lines(BuildContext context, Peer peer, _Properties? p) => [
       _Property('Note', peer.note),
     ];
 
-/// A device next to the list it is selected in: what can be done with it, and what the dialog shows.
+/// A device next to the list it is selected in: what can be done with it, and what one wants to know at a glance. The
+/// dialog has the rest.
 class PeerDetails extends StatefulWidget {
   final Peer peer;
   final String name;
@@ -210,54 +212,102 @@ class _PeerDetailsState extends State<PeerDetails> {
     }
   }
 
+  /// One of the details, empty if the server did not send it.
+  String _known(String name) {
+    final detail =
+        _properties?.details.firstWhereOrNull((e) => e['name'] == name);
+    return detail == null ? '' : _detail(context, detail);
+  }
+
   @override
   Widget build(BuildContext context) {
     final peer = widget.peer;
-    final p = _properties;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(children: [
-          peerLineIcon(context, peer).marginOnly(right: 8),
-          Expanded(
-              child: Text(widget.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium)),
-          // As high as with the button.
-          const SizedBox(height: 40),
-          if (p?.mayChange == true)
-            IconButton(
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              tooltip: translate('Edit'),
-              color: Theme.of(context).hintColor,
-              onPressed: () => peerPropertiesDialog(peer, onChanged: () {
-                _load();
-                widget.onChanged();
-              }),
-            ),
-        ]).marginOnly(bottom: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _action('Connect', Icons.desktop_windows_outlined, primary: true),
-          _action('Transfer file', Icons.folder_open_rounded,
-              isFileTransfer: true),
-          if (!isTerminalMenuHidden())
-            _action('Terminal', Icons.terminal_rounded, isTerminal: true),
-        ]).marginOnly(bottom: 12),
+    final hintColor = Theme.of(context).hintColor;
+    final where = gFFI.groupModel.tree.whereIs(peer);
+    final folder = where?.$2?.name ?? '';
+    // The number behind the name of a system says nothing here.
+    final system = _known('Operating system').split(',').first;
+    final content =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+              color: peerLineIconColor(context, peer).withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10)),
+          child: peerLineIcon(context, peer, size: 24),
+        ).marginOnly(right: 12),
         Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (p?.sharedWithTeam == true) _Property('Team', p!.team),
-                ..._lines(context, peer, p),
-                if (p != null) ManageOnlineLink(p.manageUrl),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ).paddingOnly(left: 4, right: 12);
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          Row(children: [
+            Icon(Icons.circle, size: 8, color: peerLineIconColor(context, peer))
+                .marginOnly(right: 6),
+            Text(translate(peer.online ? 'Online' : 'Offline'),
+                style: TextStyle(fontSize: 13, color: hintColor)),
+          ]).marginOnly(top: 2),
+        ])),
+      ]).marginOnly(bottom: 16),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        _action('Connect', Icons.desktop_windows_outlined, primary: true),
+        _action('Transfer file', Icons.folder_open_rounded,
+            isFileTransfer: true),
+        if (!isTerminalMenuHidden())
+          _action('Terminal', Icons.terminal_rounded, isTerminal: true),
+      ]),
+      const Divider(height: 33, thickness: 1),
+      _fact('ID', formatID(peer.id), copied: peer.id),
+      if (where?.$1.key == DevicePlace.team)
+        _fact('Team',
+            [where!.$1.name, folder].where((e) => e.isNotEmpty).join(' / '))
+      else
+        _fact('My devices', folder),
+      if (!peer.own) _fact('Owner', _known('Owner')),
+      _fact('Operating system', system.isEmpty ? peer.platform : system),
+      if (!peer.online) _fact('Last seen', _known('Last seen')),
+    ]);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // The links have this much around them.
+          content.paddingOnly(left: _Link.padding),
+          Wrap(spacing: 8, children: [
+            _Link(
+                'Properties',
+                Icons.info_outline_rounded,
+                () => peerPropertiesDialog(peer, onChanged: () {
+                      _load();
+                      widget.onChanged();
+                    })),
+            ManageOnlineLink(_properties?.manageUrl ?? ''),
+          ]).marginOnly(top: 10),
+        ]).paddingOnly(left: 6, right: 12, top: 10, bottom: 10),
+      ),
+    );
+  }
+
+  Widget _fact(String name, String value, {String copied = ''}) {
+    if (value.isEmpty) return const SizedBox.shrink();
+    final row = Row(children: [
+      SizedBox(
+        width: 124,
+        child: Text(translate(name),
+            style: TextStyle(fontSize: 13, color: Theme.of(context).hintColor)),
+      ),
+      Flexible(
+          child: SelectableText(value, style: const TextStyle(fontSize: 14))),
+      if (copied.isNotEmpty) _CopyButton(copied).marginOnly(left: 4),
+    ]);
+    // With and without the button.
+    return ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 27), child: row);
   }
 
   Widget _action(String text, IconData icon,
@@ -290,16 +340,50 @@ class ManageOnlineLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!url.startsWith('https://')) return const SizedBox.shrink();
-    return TextButton.icon(
-      icon: const Icon(Icons.open_in_new_rounded, size: 14),
-      label: Text(translate('Manage online'),
-          style: const TextStyle(fontSize: 13)),
-      style: TextButton.styleFrom(
-          foregroundColor: kPeerLineAccent,
-          padding: const EdgeInsets.symmetric(horizontal: 6)),
-      onPressed: () => launchUrlString(url),
-    );
+    return _Link(
+        'Manage online', Icons.open_in_new_rounded, () => launchUrlString(url));
   }
+}
+
+class _Link extends StatelessWidget {
+  static const padding = 6.0;
+
+  final String text;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  const _Link(this.text, this.icon, this.onPressed);
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        icon: Icon(icon, size: 14),
+        label: Text(translate(text), style: const TextStyle(fontSize: 13)),
+        style: TextButton.styleFrom(
+            foregroundColor: kPeerLineAccent,
+            padding: const EdgeInsets.symmetric(horizontal: padding)),
+        onPressed: onPressed,
+      );
+}
+
+class _CopyButton extends StatelessWidget {
+  final String value;
+
+  const _CopyButton(this.value);
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        icon: const Icon(Icons.copy, size: 14),
+        tooltip: translate('Copy to clipboard'),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 28, height: 26),
+        style:
+            const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        color: Theme.of(context).hintColor,
+        onPressed: () {
+          Clipboard.setData(ClipboardData(text: value));
+          showToast(translate('Copied'));
+        },
+      );
 }
 
 String _detail(BuildContext context, Map<String, dynamic> detail) {
@@ -335,20 +419,7 @@ class _Property extends StatelessWidget {
         ),
         Expanded(
             child: SelectableText(value, style: const TextStyle(fontSize: 14))),
-        if (canCopy)
-          IconButton(
-            icon: const Icon(Icons.copy, size: 14),
-            tooltip: translate('Copy to clipboard'),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 26),
-            style: const ButtonStyle(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-            color: Theme.of(context).hintColor,
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: value));
-              showToast(translate('Copied'));
-            },
-          ),
+        if (canCopy) _CopyButton(value),
       ],
     );
   }

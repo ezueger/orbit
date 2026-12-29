@@ -141,6 +141,20 @@ class DeviceTreeModel {
     }
   }
 
+  /// The place and the folder of a device, also of one among the last sessions.
+  (DevicePlace, DeviceFolder?)? whereIs(Peer peer) {
+    final known = peer.place != DevicePlace.recent
+        ? peer
+        : peers.peers.firstWhereOrNull(
+            (e) => e.id == peer.id && e.place != DevicePlace.recent);
+    final place = places.value?.firstWhereOrNull((e) => e.key == known?.place);
+    if (place == null) return null;
+    return (
+      place,
+      place.folders.firstWhereOrNull((e) => e.id == known!.folder)
+    );
+  }
+
   void reset() {
     places.value = null;
     asked.value = false;

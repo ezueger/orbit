@@ -79,18 +79,11 @@ class _PeerTabPageState extends State<PeerTabPage>
   }
 
   void _loadLocalOptions() {
-    final uiType = bind.getLocalFlutterOption(k: kOptionPeerCardUiType);
-    if (uiType != '') {
-      peerCardUiType.value = int.parse(uiType) == 0
-          ? PeerUiType.grid
-          : int.parse(uiType) == 1
-              ? PeerUiType.tile
-              : int.parse(uiType) == 2
-                  ? PeerUiType.list
-                  : PeerUiType.line;
-    } else if (isDesktop || isWebDesktop) {
-      peerCardUiType.value = PeerUiType.line;
-    }
+    peerCardUiType.value = startingPeerUiType(
+        bind.getLocalFlutterOption(k: kOptionPeerCardUiType),
+        chosen: isOptionFixed(kOptionPeerCardUiType) ||
+            bind.getLocalFlutterOption(k: kOptionPeerCardUiTypeChosen) == 'Y',
+        desktop: isDesktop || isWebDesktop);
     hideAbTagsPanel.value =
         bind.mainGetLocalOption(key: kOptionHideAbTagsPanel) == 'Y';
   }
@@ -835,7 +828,9 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
         height: 36,
         enabled: false,
         child: Text(translate("Change view"), style: style)));
-    for (var e in PeerUiType.values) {
+    // The slim list first, apart from the others.
+    for (var e in [PeerUiType.line, ...types.take(3)]) {
+      if (e == types.first) items.add(const PopupMenuDivider());
       items.add(PopupMenuItem(
           height: 36,
           child: Obx(() => Center(
@@ -873,6 +868,8 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
                                   k: kOptionPeerCardUiType,
                                   v: peerCardUiType.value.index.toString(),
                                 );
+                                await bind.setLocalFlutterOption(
+                                    k: kOptionPeerCardUiTypeChosen, v: 'Y');
                                 if (Navigator.canPop(context)) {
                                   Navigator.pop(context);
                                 }

@@ -159,7 +159,15 @@ class _Server {
       });
     }
     if (path.contains('/orbit/device')) {
-      return json({'name': 'Left', 'may_change': true, 'details': []});
+      return json({
+        'name': 'Left',
+        'may_change': true,
+        'details': [
+          {'name': 'Operating system', 'value': 'Windows 11 Pro, 11 (26100)'},
+          {'name': 'Memory', 'value': '16 GB'},
+          {'name': 'Last seen', 'time': 1798498800},
+        ]
+      });
     }
     return hasFolders ? json(_document) : http.Response('', 404);
   }
@@ -435,14 +443,48 @@ void main() {
       (tester) async {
     await tester.tap(line('Theirs'));
     await settle(tester);
-    expect(find.text('444444444'), findsOneWidget);
+    expect(find.text('444 444 444'), findsOneWidget);
     await tester.tap(line('Laptop'));
     await settle(tester);
     expect(find.byType(PeerDetails), findsOneWidget);
-    expect(find.text('444444444'), findsNothing);
-    expect(find.text('333333333'), findsOneWidget);
+    expect(find.text('444 444 444'), findsNothing);
+    expect(find.text('333 333 333'), findsOneWidget);
     expect(find.text('Connect'), findsOneWidget);
     expect(find.text('Manage online'), findsOneWidget);
+  });
+
+  testTree('the selected device shows only what matters, the dialog the rest',
+      (tester) async {
+    Finder shown(String text) => find.descendant(
+        of: find.byType(PeerDetails), matching: find.text(text));
+    await tester.tap(line('Left'));
+    await settle(tester);
+    expect(shown('111 111 111'), findsOneWidget);
+    // Where it is, and the system without its number.
+    expect(shown('Dome'), findsOneWidget);
+    expect(shown('Windows 11 Pro'), findsOneWidget);
+    for (final text in ['Memory', '16 GB', 'Last seen', 'Host name']) {
+      expect(shown(text), findsNothing, reason: text);
+    }
+
+    await tester.tap(shown('Properties'));
+    await tester.pumpAndSettle();
+    expect(find.text('Windows 11 Pro, 11 (26100)'), findsOneWidget);
+    expect(find.text('16 GB'), findsOneWidget);
+  });
+
+  test('the slim list is the start until another view is chosen', () {
+    PeerUiType start(String stored,
+            {bool chosen = false, bool desktop = true}) =>
+        startingPeerUiType(stored, chosen: chosen, desktop: desktop);
+    expect(start(''), PeerUiType.line);
+    // Chosen before there was the slim list.
+    expect(start('1'), PeerUiType.line);
+    expect(start('1', chosen: true), PeerUiType.tile);
+    expect(start('3', chosen: true), PeerUiType.line);
+    expect(start('9', chosen: true), PeerUiType.list);
+    expect(start('', desktop: false), PeerUiType.grid);
+    expect(start('2', desktop: false), PeerUiType.list);
   });
 
   testTree('a server without folders leaves the list as it was',

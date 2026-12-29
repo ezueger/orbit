@@ -164,7 +164,8 @@ The menu of a device in the lists ends with its properties. A client that is sig
 ```
 
 - `details` are shown one below the other as they come. `value` is a text, or `true` or `false` for yes and no, `time` is in
-  Unix seconds. The names are translated if the client knows them.
+  Unix seconds. The names are translated if the client knows them. Next to the folders stand only `Owner`, `Operating system`
+  up to its first comma and, while the device is offline, `Last seen`.
 - `team` is the team the owner shares the device with or, for the owner, could share it with. `null` without one.
 - With `may_change` the name and the sharing can be changed: `POST /api/orbit/device/change` with `{"id", "name",
   "share_with_team"}`, only what has changed. The answer is the same as above.

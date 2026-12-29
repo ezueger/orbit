@@ -192,7 +192,14 @@ void main() {
     await manager.sync();
     expect(manager.running, isFalse);
     expect(await platformFFI.tryHandle(ping), isFalse);
-  });
+  }, skip: !kMcpServerAvailable);
+
+  test('the option alone does not start the server', () async {
+    binding.options[kOptionEnableMcpServer] = 'Y';
+    await McpServerManager.instance.sync();
+    expect(McpServerManager.instance.running, isFalse);
+    binding.options.remove(kOptionEnableMcpServer);
+  }, skip: kMcpServerAvailable);
 
   test('a session under human control returns no screenshot', () async {
     binding.tab = '00000000-0000-4000-8000-000000000001';
@@ -324,7 +331,7 @@ void main() {
 
     await rustDeskWinManager.unregisterActiveWindow(sessionWindow);
     expect(calls, isNot(contains('close')));
-  });
+  }, skip: !kMcpServerAvailable);
 
   testWidgets('control approval, cancellation and expiry differ',
       (tester) async {

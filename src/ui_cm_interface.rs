@@ -2101,6 +2101,7 @@ mod tests {
                 block_input: false,
                 from_switch: false,
                 privacy_mode: false,
+                granted: None,
             })
             .await?;
         time::timeout(time::Duration::from_secs(10), async {

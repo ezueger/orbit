@@ -56,7 +56,8 @@ class McpServerManager {
       });
 
   Future<void> _sync() async {
-    final enabled = mainGetLocalBoolOptionSync(kOptionEnableMcpServer) &&
+    final enabled = kMcpServerAvailable &&
+        mainGetLocalBoolOptionSync(kOptionEnableMcpServer) &&
         !bind.isIncomingOnly();
     if (!enabled) {
       await _stop();

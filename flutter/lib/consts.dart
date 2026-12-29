@@ -104,6 +104,8 @@ const String kOptionForceAlwaysRelay = "force-always-relay";
 const String kOptionViewOnly = "view_only";
 const String kOptionEnableLanDiscovery = "enable-lan-discovery";
 const String kOptionEnableMcpServer = "allow-mcp-server";
+// Off in this client whatever the option says, as on the native side.
+const bool kMcpServerAvailable = false;
 const String kOptionWhitelist = "whitelist";
 const String kOptionIpBlacklist = "ip-blacklist";
 const String kOptionIdWhitelist = "id-whitelist";

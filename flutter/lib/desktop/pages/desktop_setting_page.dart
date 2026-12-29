@@ -414,7 +414,8 @@ class _GeneralState extends State<_General> {
   @override
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
-    final showMcpServer = !isWeb && !bind.isIncomingOnly();
+    final showMcpServer =
+        kMcpServerAvailable && !isWeb && !bind.isIncomingOnly();
     return ListView(
       controller: scrollController,
       // The MCP card, once on, makes lazy scroll-extent estimates jump at the

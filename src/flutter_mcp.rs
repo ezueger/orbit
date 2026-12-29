@@ -28,6 +28,10 @@ const MAX_SCREENSHOTS: usize = 4;
 // echoes it.
 const MCP_REQUEST_SEPARATOR: char = '#';
 
+/// Agents cannot drive sessions of this client: no setting and no command line
+/// turns the server on.
+pub(crate) const AVAILABLE: bool = false;
+
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the MCP server was started in this process. The hooks in existing

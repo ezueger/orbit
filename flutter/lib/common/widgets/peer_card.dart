@@ -37,7 +37,6 @@ PeerUiType startingPeerUiType(String stored,
 bool? hideUsernameOnCard;
 
 const double kPeerLineHeight = 26;
-const Color kPeerLineAccent = Color(0xFF0095DB);
 
 /// The best name for a peer if there is one line for it.
 String peerLineName(Peer peer) => peer.alias.isNotEmpty
@@ -55,7 +54,7 @@ Widget peerLineIcon(BuildContext context, Peer peer, {double size = 15}) => Icon
     color: peerLineIconColor(context, peer));
 
 Color peerLineIconColor(BuildContext context, Peer peer) =>
-    peer.online ? kPeerLineAccent : Theme.of(context).disabledColor;
+    peer.online ? MyTheme.accent : Theme.of(context).disabledColor;
 
 Color? peerLineColor(BuildContext context, Peer peer) => peer.online
     ? Theme.of(context).textTheme.titleLarge?.color

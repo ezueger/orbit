@@ -323,7 +323,7 @@ class _PeerDetailsState extends State<PeerDetails> {
             label: label,
             style: ElevatedButton.styleFrom(
                 elevation: 0,
-                backgroundColor: kPeerLineAccent,
+                backgroundColor: MyTheme.accent,
                 foregroundColor: Colors.white),
             onPressed: open)
         : OutlinedButton.icon(
@@ -359,7 +359,7 @@ class _Link extends StatelessWidget {
         icon: Icon(icon, size: 14),
         label: Text(translate(text), style: const TextStyle(fontSize: 13)),
         style: TextButton.styleFrom(
-            foregroundColor: kPeerLineAccent,
+            foregroundColor: MyTheme.accent,
             padding: const EdgeInsets.symmetric(horizontal: padding)),
         onPressed: onPressed,
       );

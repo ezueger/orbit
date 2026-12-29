@@ -691,7 +691,7 @@ class _TreeLineState extends State<_TreeLine> {
           onDoubleTap: widget.onOpen,
           child: Container(
             color: widget.highlighted
-                ? kPeerLineAccent.withOpacity(0.25)
+                ? MyTheme.accent.withOpacity(0.25)
                 : _hover
                     ? MyTheme.color(context).highlight
                     : null,

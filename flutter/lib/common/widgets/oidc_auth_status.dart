@@ -84,9 +84,7 @@ class _OidcAuthFallbackState extends State<_OidcAuthFallback> {
           fontSize: _statusFontSize,
           color: theme.colorScheme.onSurfaceVariant,
         );
-    final linkColor = theme.brightness == Brightness.dark
-        ? Colors.blue.shade300
-        : Colors.blue.shade800;
+    final linkColor = theme.colorScheme.primary;
     final isTouchPlatform = _touchPlatforms.contains(theme.platform);
     final actionSize =
         isTouchPlatform ? kMinInteractiveDimension : _desktopActionSize;

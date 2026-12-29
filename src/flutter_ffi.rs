@@ -2814,6 +2814,10 @@ pub fn main_get_common(key: String) -> String {
         return ui_interface::release_pairing();
     } else if key == "password-refusal" {
         return ui_interface::get_password_refusal();
+    } else if key == "version" {
+        return get_version();
+    } else if key == "installed-version" {
+        return ui_interface::get_installed_version();
     } else {
         if key.starts_with("download-data-") {
             let id = key.replace("download-data-", "");

@@ -881,5 +881,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Last seen", "Zuletzt gesehen"),
         ("Yes", "Ja"),
         ("No", "Nein"),
+        ("New version", "Neue Version"),
+        ("Installed", "Installiert"),
+        ("New", "Neu"),
+        ("Update now", "Jetzt aktualisieren"),
     ].iter().cloned().collect();
 }

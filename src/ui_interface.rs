@@ -621,6 +621,25 @@ pub fn is_installed_lower_version() -> bool {
     }
 }
 
+/// The installed version in the notation of `VERSION`: Windows has 1.5.5.2 for 1.5.5-2.
+#[cfg(any(windows, test))]
+fn installed_version_of(display_version: &str) -> String {
+    match display_version.rsplit_once('.') {
+        Some((version, revision)) if version.matches('.').count() == 2 => {
+            format!("{version}-{revision}")
+        }
+        _ => display_version.to_owned(),
+    }
+}
+
+/// Empty if it is not known.
+pub fn get_installed_version() -> String {
+    #[cfg(windows)]
+    return installed_version_of(&crate::platform::windows::get_reg("DisplayVersion"));
+    #[cfg(not(windows))]
+    return String::new();
+}
+
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_mouse_time() -> f64 {
@@ -1840,7 +1859,14 @@ pub fn is_remote_modify_enabled_by_control_permissions() -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_windows_service_video_save_directory;
+    use super::{installed_version_of, validate_windows_service_video_save_directory};
+
+    #[test]
+    fn the_installed_version_reads_as_the_running_one() {
+        for (registry, version) in [("1.5.5.2", "1.5.5-2"), ("1.5.5", "1.5.5"), ("", "")] {
+            assert_eq!(installed_version_of(registry), version);
+        }
+    }
 
     #[test]
     fn validate_service_video_save_directory() {

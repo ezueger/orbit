@@ -598,9 +598,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           bind.mainGotoInstall();
         });
       } else if (bind.mainIsInstalledLowerVersion()) {
+        // Not `version`: that one comes from the package, without the revision.
+        final current = bind.mainGetCommonSync(key: 'version');
+        final installed = bind.mainGetCommonSync(key: 'installed-version');
         return buildInstallCard(
-            "Status", "Your installation is lower version.", "Click to upgrade",
-            () async {
+            "New version",
+            installed.isEmpty || installed == current
+                ? "Your installation is lower version."
+                : "${translate("Installed")}: $installed\n${translate("New")}: $current",
+            "Update now", () async {
           await rustDeskWinManager.closeAllSubWindows();
           bind.mainUpdateMe();
         });

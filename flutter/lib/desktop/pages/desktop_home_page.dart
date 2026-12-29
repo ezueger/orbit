@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
+import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/common/widgets/pairing.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/connection_page.dart';
@@ -419,10 +420,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           status['can_release'] == true && !bind.isDisableSettings();
       // Whoever controls the device could click here too. The service refuses it as well.
       final controlled = stateGlobal.videoConnCount.value > 0;
-      Widget action(IconData icon, String label, VoidCallback onTap) {
-        final color = controlled ? textColor?.withOpacity(0.5) : MyTheme.accent;
+      Widget action(IconData icon, String label, VoidCallback onTap,
+          {bool guarded = true}) {
+        final off = guarded && controlled;
+        final color = off ? textColor?.withOpacity(0.5) : MyTheme.accent;
         return InkWell(
-          onTap: controlled ? null : () => unlockSecuritySettings(onTap),
+          onTap: off
+              ? null
+              : guarded
+                  ? () => unlockSecuritySettings(onTap)
+                  : onTap,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -476,7 +483,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           style: TextStyle(
                               fontSize: 12, color: textColor?.withOpacity(0.5)),
                         ).marginOnly(top: 2),
-                      if (canPair)
+                      if (waitingForBrowser.value) ...[
+                        Text(
+                          translate('Waiting account auth'),
+                          style: const TextStyle(fontSize: 12),
+                        ).marginOnly(top: 6),
+                        action(Icons.close, 'Cancel', cancelBrowserSignIn,
+                            guarded: false),
+                      ] else if (canPair)
                         action(Icons.link, 'Grant easy access',
                             () => pairThisDeviceDialog(_fetchPairing)),
                       if (canRelease)

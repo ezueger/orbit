@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
@@ -27,6 +28,10 @@ class _Binding extends Fake implements RustdeskImpl {
   @override
   String mainGetLocalOption({required String key, dynamic hint}) =>
       key == kOptionEnableFlutterHttpOnRust ? 'Y' : '';
+
+  @override
+  Future<void> mainSetLocalOption(
+      {required String key, required String value, dynamic hint}) async {}
 
   @override
   String getLocalFlutterOption({required String k, dynamic hint}) => '';
@@ -139,6 +144,102 @@ void main() {
     await tester.pumpAndSettle();
     expect(binding.authenticatedProvider, 'azure');
     expect(find.text('Continue with Microsoft'), findsNothing);
+    gFFI.dialogManager.dismissAll();
+    await tester.pumpAndSettle();
+  });
+
+  late Future<bool> result;
+
+  /// Starts [signInWithBrowser] while the server offers [options].
+  Future<void> signIn(WidgetTester tester,
+      {String options = '["oidc/azure"]'}) async {
+    binding.hidePasswordLogin = 'Y';
+    binding.authenticatedProvider = null;
+    binding.authResult = '';
+    binding.loginOptionsResponse = Future.value(
+        jsonEncode({'body': options, 'headers': {}, 'status_code': 200}));
+    addTearDown(() {
+      binding.authResult = '';
+      binding.loginOptionsResponse = null;
+    });
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: globalKey,
+        theme: MyTheme.lightTheme,
+        home: const Scaffold()));
+    result = signInWithBrowser();
+    // Whoever does not wait for it yet has not missed an error.
+    result.ignore();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Map<String, dynamic> authState({String failed = '', dynamic body}) => {
+        'state_msg': '',
+        'failed_msg': failed,
+        'url': 'https://example.com/sign-in',
+        'url_launched': true,
+        'auth_body': body,
+      };
+
+  testWidgets('the browser needs no dialog', (tester) async {
+    await signIn(tester);
+    expect(binding.authenticatedProvider, 'azure');
+    expect(waitingForBrowser.value, true);
+    binding.authResult = jsonEncode(authState());
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CustomAlertDialog), findsNothing);
+
+    // Nobody signs in a second time meanwhile.
+    expect(await loginDialog(), isNull);
+    await tester.pump();
+    expect(find.byType(CustomAlertDialog), findsNothing);
+
+    binding.authResult = jsonEncode(authState(body: {
+      'type': 'access_token',
+      'access_token': 'token',
+      'user': {'name': 'jo'}
+    }));
+    await tester.pump(const Duration(seconds: 1));
+    expect(await result, true);
+    expect(waitingForBrowser.value, false);
+    expect(gFFI.userModel.userName.value, 'jo');
+    gFFI.userModel.userName.value = '';
+    // The toast.
+    await tester.pumpAndSettle(const Duration(seconds: 4));
+  });
+
+  testWidgets('waiting for the browser can be cancelled', (tester) async {
+    await signIn(tester);
+    cancelBrowserSignIn();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await result, false);
+    expect(waitingForBrowser.value, false);
+    expect(find.byType(CustomAlertDialog), findsNothing);
+  });
+
+  testWidgets('a failure in the browser is told, silence is not',
+      (tester) async {
+    await signIn(tester);
+    binding.authResult = jsonEncode(authState(failed: 'No.'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await expectLater(
+        result,
+        throwsA(isA<RequestException>()
+            .having((e) => e.cause, 'cause', 'No.')));
+    expect(waitingForBrowser.value, false);
+
+    await signIn(tester);
+    binding.authResult = jsonEncode(authState(failed: 'timeout'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await result, false);
+    expect(find.byType(CustomAlertDialog), findsNothing);
+  });
+
+  testWidgets('with a choice of providers the dialog asks', (tester) async {
+    await signIn(tester, options: '["oidc/azure", "oidc/github"]');
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomAlertDialog), findsOneWidget);
+    expect(find.text('Continue with GitHub'), findsOneWidget);
+    expect(waitingForBrowser.value, false);
     gFFI.dialogManager.dismissAll();
     await tester.pumpAndSettle();
   });

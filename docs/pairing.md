@@ -179,7 +179,8 @@ signs in for this one step, and the client signs out again whatever comes of it 
 local options, which the next start obeys if the program ends before). Signing out ends the token at the server.
 An account that stays signed in would open other devices from a computer that may be somebody else's. The same
 goes for the browser: the client sends `"once": true` with `POST /api/oidc/auth`, and the server ends the session
-it opened there.
+it opened there. If the browser is the only way to sign in, it opens without a dialog in between, and the main window
+says what it waits for.
 
 - The device gets its own `signed_id_pk`. It sends the rendezvous server a `RequestRelay` for its own id
   and answers the request it then receives with a `RelayResponse` that names its id. The server adds the

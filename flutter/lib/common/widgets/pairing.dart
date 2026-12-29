@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
@@ -21,14 +22,19 @@ void endPairingDialog(VoidCallback onEnded) {
   });
 }
 
+var _pairingThisDevice = false;
+
 /// Grants an account easy access to the device this program runs on, after a yes. Whoever is not
 /// signed in signs in for this step only: the device may be somebody else's, and an account that
 /// stays there opens other devices.
 Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
+  // The end of one sign-in must not meet the beginning of the next.
+  if (_pairingThisDevice) return;
+  _pairingThisDevice = true;
   final userModel = gFFI.userModel;
   Future<bool> signIn() async {
     await UserModel.beginTemporarySignIn();
-    return await loginDialog() == true;
+    return await signInWithBrowser();
   }
 
   try {
@@ -57,8 +63,14 @@ Future<void> pairThisDeviceDialog(VoidCallback onPaired) async {
     } else {
       showToast(translate('pairing_done_tip'));
     }
+  } on RequestException catch (e) {
+    _showPairingResult('custom-error', e.cause);
   } finally {
-    await userModel.endTemporarySignIn();
+    try {
+      await userModel.endTemporarySignIn();
+    } finally {
+      _pairingThisDevice = false;
+    }
   }
 }
 

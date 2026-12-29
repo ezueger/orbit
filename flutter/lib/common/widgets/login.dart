@@ -719,10 +719,89 @@ class LoginWidgetUserPass extends StatelessWidget {
 
 const kAuthReqTypeOidc = 'oidc/';
 
+/// Whether [signInWithBrowser] waits for the user.
+final waitingForBrowser = false.obs;
+var _browserSignInCancelled = false;
+
+void cancelBrowserSignIn() => _browserSignInCancelled = true;
+
+/// Signs in without a window in between if the browser is the only way, otherwise with
+/// [loginDialog]. Whoever calls this shows [waitingForBrowser] and a way to cancel. Throws
+/// [RequestException] with what went wrong in the browser.
+Future<bool> signInWithBrowser() async {
+  if (waitingForBrowser.value) return false;
+  waitingForBrowser.value = true;
+  _browserSignInCancelled = false;
+  final auth = _OidcAuthController();
+  try {
+    final provider = await _onlyBrowserSignIn();
+    if (provider != null && await auth.start(provider)) {
+      var opened = false;
+      while (!_browserSignInCancelled) {
+        final result = await bind.mainAccountAuthResult();
+        final state = result.isEmpty ? null : jsonDecode(result);
+        final String failure = state?['failed_msg'] ?? '';
+        // Nobody has come back from the browser.
+        if (failure == 'timeout') return false;
+        if (failure.isNotEmpty) throw RequestException(0, failure);
+        final body = state?['auth_body'];
+        if (body != null) {
+          // Nothing left to cancel, access_token is already stored in the rust side.
+          auth.curOP.value = '';
+          final response = gFFI.userModel.getLoginResponseFromAuthBody(body);
+          return response.access_token != null;
+        }
+        final String url = state?['url'] ?? '';
+        if (!opened && url.isNotEmpty) {
+          opened = state['url_launched'] == true || await _openBrowser(url);
+          // The dialog has the address to copy.
+          if (!opened) break;
+        }
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+    }
+  } finally {
+    await auth.close();
+    waitingForBrowser.value = false;
+  }
+  return !_browserSignInCancelled && await loginDialog() == true;
+}
+
+/// The provider to sign in with if there is no other way, null if there is a choice or the server
+/// cannot be asked.
+Future<String?> _onlyBrowserSignIn() async {
+  if (isWeb ||
+      bind.mainGetBuildinOption(key: kOptionHideAccountPasswordLogin) != 'Y') {
+    return null;
+  }
+  try {
+    final options = await UserModel.queryOidcLoginOptions();
+    return options.length == 1 ? options.single['name'] : null;
+  } catch (e) {
+    debugPrint('queryOidcLoginOptions failed: $e');
+    return null;
+  }
+}
+
+Future<bool> _openBrowser(String url) async {
+  try {
+    return await launchUrl(Uri.parse(url),
+        mode: LaunchMode.externalApplication);
+  } catch (e) {
+    debugPrint('Failed to open the browser: ${e.runtimeType}');
+    return false;
+  }
+}
+
 Future<bool?>? _activeLoginDialog;
 
 // call this directly
 Future<bool?> loginDialog() {
+  if (waitingForBrowser.value) {
+    // One at a time: both would get the same answer.
+    showToast(translate(_waitingAccountAuth));
+    return Future.value();
+  }
   final activeDialog = _activeLoginDialog;
   if (activeDialog != null) {
     return activeDialog;

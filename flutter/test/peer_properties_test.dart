@@ -113,7 +113,7 @@ void main() {
                 }));
       });
 
-  testDialog('it shows and copies what is known about a device',
+  testDialog('it shows what is known about a device and copies its id',
       (_) => http.Response(jsonEncode(_device(mine: false)), 200),
       (tester) async {
     expect(asked.single.$1, 'device');
@@ -142,6 +142,7 @@ void main() {
       if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
       return null;
     });
+    expect(find.byIcon(Icons.copy), findsOneWidget);
     await tester.tap(find.descendant(
         of: find
             .ancestor(of: find.text('123456789'), matching: find.byType(Row))

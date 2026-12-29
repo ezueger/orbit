@@ -145,7 +145,7 @@ void peerPropertiesDialog(Peer peer, {required VoidCallback onChanged}) {
               )
             else if (p?.sharedWithTeam == true)
               _Property('Team', p!.team),
-            _Property('ID', peer.id),
+            _Property('ID', peer.id, canCopy: true),
             _Property('Status', translate(peer.online ? 'Online' : 'Offline')),
             _Property('Host name', peer.hostname),
             _Property('Username', peer.username),
@@ -188,12 +188,13 @@ String _detail(BuildContext context, Map<String, dynamic> detail) {
   return value is bool ? translate(value ? 'Yes' : 'No') : '${value ?? ''}';
 }
 
-/// One line that can be selected and copied, nothing without a value.
+/// One line whose value can be selected, nothing without a value.
 class _Property extends StatelessWidget {
   final String name;
   final String value;
+  final bool canCopy;
 
-  const _Property(this.name, this.value);
+  const _Property(this.name, this.value, {this.canCopy = false});
 
   @override
   Widget build(BuildContext context) {
@@ -208,19 +209,20 @@ class _Property extends StatelessWidget {
         ),
         Expanded(
             child: SelectableText(value, style: const TextStyle(fontSize: 14))),
-        IconButton(
-          icon: const Icon(Icons.copy, size: 14),
-          tooltip: translate('Copy to clipboard'),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 28, height: 26),
-          style: const ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-          color: Theme.of(context).hintColor,
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: value));
-            showToast(translate('Copied'));
-          },
-        ),
+        if (canCopy)
+          IconButton(
+            icon: const Icon(Icons.copy, size: 14),
+            tooltip: translate('Copy to clipboard'),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 26),
+            style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            color: Theme.of(context).hintColor,
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: value));
+              showToast(translate('Copied'));
+            },
+          ),
       ],
     );
   }

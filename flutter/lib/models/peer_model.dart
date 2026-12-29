@@ -22,6 +22,11 @@ class Peer {
   String device_group_name; // several of them with a separator, see `deviceGroups`
   String note;
   bool? sameServer;
+  // Where the device is in the lists of the account, see `DeviceTreeModel`.
+  bool own = false;
+  String place = '';
+  String folder = '';
+  String contact = ''; // the entry of a device without easy access
 
   static const deviceGroupSeparator = '\n';
   List<String> get deviceGroups =>
@@ -168,6 +173,10 @@ class Peer {
         note: other.note,
         sameServer: other.sameServer);
     peer.online = other.online;
+    peer.own = other.own;
+    peer.place = other.place;
+    peer.folder = other.folder;
+    peer.contact = other.contact;
     return peer;
   }
 }

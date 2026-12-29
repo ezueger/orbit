@@ -21,11 +21,36 @@ import 'dart:math' as math;
 typedef PopupMenuEntryBuilder = Future<List<mod_menu.PopupMenuEntry<String>>>
     Function(BuildContext);
 
-enum PeerUiType { grid, tile, list }
+enum PeerUiType { grid, tile, list, line }
 
 final peerCardUiType = PeerUiType.grid.obs;
 
 bool? hideUsernameOnCard;
+
+const double kPeerLineHeight = 26;
+const Color kPeerLineAccent = Color(0xFF0095DB);
+
+/// The best name for a peer if there is one line for it.
+String peerLineName(Peer peer) => peer.alias.isNotEmpty
+    ? peer.alias
+    : peer.hostname.isNotEmpty
+        ? peer.hostname
+        : formatID(peer.id);
+
+/// The computer or phone in front of a name, grey while it is offline.
+Widget peerLineIcon(BuildContext context, Peer peer) => Icon(
+    peer.platform == kPeerPlatformAndroid
+        ? Icons.smartphone_rounded
+        : Icons.desktop_windows_outlined,
+    size: 15,
+    color: peerLineIconColor(context, peer));
+
+Color peerLineIconColor(BuildContext context, Peer peer) =>
+    peer.online ? kPeerLineAccent : Theme.of(context).disabledColor;
+
+Color? peerLineColor(BuildContext context, Peer peer) => peer.online
+    ? Theme.of(context).textTheme.titleLarge?.color
+    : Theme.of(context).disabledColor;
 
 class _PeerCard extends StatefulWidget {
   final Peer peer;
@@ -95,7 +120,61 @@ class _PeerCardState extends State<_PeerCard>
         ));
   }
 
+  /// One line for a peer, in grey while it is offline.
+  Widget _buildLine() {
+    final peer = super.widget.peer;
+    final hover = false.obs;
+    final name = [
+      if (bind.mainGetBuildinOption(key: kHideUsernameOnCard) != 'Y')
+        peer.username,
+      peer.hostname
+    ].where((e) => e.isNotEmpty).join('@');
+    Widget text(String text, [Color? color]) => Text(text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: 13, color: color ?? peerLineColor(context, peer)));
+    final grey = Theme.of(context)
+        .textTheme
+        .titleLarge
+        ?.color
+        ?.withOpacity(peer.online ? 0.6 : 0.4);
+    return MouseRegion(
+        onEnter: (_) => hover.value = true,
+        onExit: (_) => hover.value = false,
+        child: Listener(
+            onPointerDown: (e) {
+              if (e.buttons != kSecondaryMouseButton) return;
+              _menuPos = RelativeRect.fromLTRB(
+                  e.position.dx, e.position.dy, e.position.dx, e.position.dy);
+              _showPeerMenu(peer.id);
+            },
+            child: gestureDetector(
+                child: Obx(() => Container(
+                    color: hover.value
+                        ? MyTheme.color(context).highlight
+                        : Colors.transparent,
+                    child: Row(children: [
+                      peerLineIcon(context, peer)
+                          .marginSymmetric(horizontal: 6),
+                      Expanded(child: text(peerLineName(peer))),
+                      const SizedBox(width: 8),
+                      Expanded(child: text(name, grey)),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                          width: 100, child: text(formatID(peer.id), grey)),
+                      SizedBox(
+                          width: 32,
+                          child: hover.value ||
+                                  gFFI.peerTabModel.multiSelectionMode
+                              ? checkBoxOrActionMoreLandscape(peer,
+                                  isTile: true)
+                              : null),
+                    ]))))));
+  }
+
   Widget _buildLandscape() {
+    if (peerCardUiType.value == PeerUiType.line) return _buildLine();
     final peer = super.widget.peer;
     var deco = Rx<BoxDecoration?>(
       BoxDecoration(
@@ -571,11 +650,23 @@ abstract class BasePeerCard extends StatelessWidget {
     );
   }
 
+  /// The menu of the card for a peer that is shown in another way, with [more] in it.
+  Future<void> showMenuAt(BuildContext context, Offset position,
+          List<MenuEntryBase<String>> more) async =>
+      mod_menu.showMenu(
+          context: context,
+          position: RelativeRect.fromLTRB(
+              position.dx, position.dy, position.dx, position.dy),
+          items: await _buildPopupMenuEntry(context, more),
+          elevation: 8);
+
   Future<List<mod_menu.PopupMenuEntry<String>>> _buildPopupMenuEntry(
-          BuildContext context) async =>
+          BuildContext context,
+          [List<MenuEntryBase<String>> more = const []]) async =>
       [
         ...await _buildMenuItems(context),
         MenuEntryDivider<String>(),
+        ...more,
         _propertiesAction(),
       ]
           .map((e) => e.build(

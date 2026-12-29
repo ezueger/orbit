@@ -1,14 +1,15 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
+import 'package:flutter_hbb/models/device_tree_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
+import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
-import '../../utils/http_service.dart' as http;
+import 'peer_card.dart';
 
 /// What the API server knows about a device, see `docs/pairing.md`.
 class _Properties {
@@ -16,6 +17,7 @@ class _Properties {
   final bool mayChange;
   final String team;
   final bool sharedWithTeam;
+  final String manageUrl;
   final List<Map<String, dynamic>> details;
 
   _Properties.fromJson(Map<String, dynamic> json)
@@ -23,26 +25,15 @@ class _Properties {
         mayChange = json['may_change'] == true,
         team = json['team'] ?? '',
         sharedWithTeam = json['shared_with_team'] == true,
+        manageUrl = json['manage_url'] ?? '',
         details = [
           ...(json['details'] ?? []).whereType<Map<String, dynamic>>()
         ];
 }
 
 /// Throws [RequestException] if the server refuses.
-Future<_Properties> _ask(String path, Map<String, dynamic> body) async {
-  final url = await bind.mainGetApiServer();
-  final resp = await http.post(Uri.parse('$url/api/orbit/$path'),
-      headers: {...getHttpHeaders(), 'Content-Type': 'application/json'},
-      body: jsonEncode(body));
-  if (resp.statusCode != 200) {
-    String cause = 'HTTP ${resp.statusCode}';
-    try {
-      cause = jsonDecode(decode_http_response(resp))['message'] ?? cause;
-    } catch (_) {}
-    throw RequestException(resp.statusCode, cause);
-  }
-  return _Properties.fromJson(jsonDecode(decode_http_response(resp)));
-}
+Future<_Properties> _ask(String path, Map<String, dynamic> body) async =>
+    _Properties.fromJson(await askAboutDevices(path, body));
 
 /// Shows what is known about a device: what stands in the list, and what the API server tells whoever
 /// may open the device. Its owner can change the name and the sharing here.
@@ -145,15 +136,8 @@ void peerPropertiesDialog(Peer peer, {required VoidCallback onChanged}) {
               )
             else if (p?.sharedWithTeam == true)
               _Property('Team', p!.team),
-            _Property('ID', peer.id, canCopy: true),
-            _Property('Status', translate(peer.online ? 'Online' : 'Offline')),
-            _Property('Host name', peer.hostname),
-            _Property('Username', peer.username),
-            if (p == null) _Property('Platform', peer.platform),
-            for (final detail in p?.details ?? <Map<String, dynamic>>[])
-              _Property('${detail['name']}', _detail(context, detail)),
-            _Property('Tags', peer.tags.join(', ')),
-            _Property('Note', peer.note),
+            ..._lines(context, peer, p),
+            if (p != null) ManageOnlineLink(p.manageUrl),
             if (error.isNotEmpty)
               SelectableText(translate(error.value),
                       style: const TextStyle(color: Colors.red))
@@ -174,6 +158,148 @@ void peerPropertiesDialog(Peer peer, {required VoidCallback onChanged}) {
       onCancel: close,
     );
   });
+}
+
+/// What the list and the server know, without what can be changed.
+List<Widget> _lines(BuildContext context, Peer peer, _Properties? p) => [
+      _Property('ID', peer.id, canCopy: true),
+      _Property('Status', translate(peer.online ? 'Online' : 'Offline')),
+      _Property('Host name', peer.hostname),
+      _Property('Username', peer.username),
+      if (p == null) _Property('Platform', peer.platform),
+      for (final detail in p?.details ?? <Map<String, dynamic>>[])
+        _Property('${detail['name']}', _detail(context, detail)),
+      _Property('Tags', peer.tags.join(', ')),
+      _Property('Note', peer.note),
+    ];
+
+/// A device next to the list it is selected in: what can be done with it, and what the dialog shows.
+class PeerDetails extends StatefulWidget {
+  final Peer peer;
+  final String name;
+  final VoidCallback onChanged;
+
+  const PeerDetails(
+      {super.key,
+      required this.peer,
+      required this.name,
+      required this.onChanged});
+
+  @override
+  State<PeerDetails> createState() => _PeerDetailsState();
+}
+
+class _PeerDetailsState extends State<PeerDetails> {
+  _Properties? _properties;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    // Nobody has told the server about it.
+    if (widget.peer.contact.isNotEmpty) return;
+    try {
+      final properties = await _ask('device', {'id': widget.peer.id});
+      if (mounted) setState(() => _properties = properties);
+    } catch (e) {
+      // The list is all there is then.
+      debugPrint('get properties: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final peer = widget.peer;
+    final p = _properties;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          peerLineIcon(context, peer).marginOnly(right: 8),
+          Expanded(
+              child: Text(widget.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium)),
+          // As high as with the button.
+          const SizedBox(height: 40),
+          if (p?.mayChange == true)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              tooltip: translate('Edit'),
+              color: Theme.of(context).hintColor,
+              onPressed: () => peerPropertiesDialog(peer, onChanged: () {
+                _load();
+                widget.onChanged();
+              }),
+            ),
+        ]).marginOnly(bottom: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _action('Connect', Icons.desktop_windows_outlined, primary: true),
+          _action('Transfer file', Icons.folder_open_rounded,
+              isFileTransfer: true),
+          if (!isTerminalMenuHidden())
+            _action('Terminal', Icons.terminal_rounded, isTerminal: true),
+        ]).marginOnly(bottom: 12),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (p?.sharedWithTeam == true) _Property('Team', p!.team),
+                ..._lines(context, peer, p),
+                if (p != null) ManageOnlineLink(p.manageUrl),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ).paddingOnly(left: 4, right: 12);
+  }
+
+  Widget _action(String text, IconData icon,
+      {bool primary = false,
+      bool isFileTransfer = false,
+      bool isTerminal = false}) {
+    void open() => connectInPeerTab(context, widget.peer, PeerTabIndex.group,
+        isFileTransfer: isFileTransfer, isTerminal: isTerminal);
+    final label = Text(translate(text));
+    return primary
+        ? ElevatedButton.icon(
+            icon: Icon(icon, size: 16),
+            label: label,
+            style: ElevatedButton.styleFrom(
+                elevation: 0,
+                backgroundColor: kPeerLineAccent,
+                foregroundColor: Colors.white),
+            onPressed: open)
+        : OutlinedButton.icon(
+            icon: Icon(icon, size: 16), label: label, onPressed: open);
+  }
+}
+
+/// To the page of the server for what this client cannot do. The address comes from the server, so only `https`.
+class ManageOnlineLink extends StatelessWidget {
+  final String url;
+
+  const ManageOnlineLink(this.url, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!url.startsWith('https://')) return const SizedBox.shrink();
+    return TextButton.icon(
+      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+      label: Text(translate('Manage online'),
+          style: const TextStyle(fontSize: 13)),
+      style: TextButton.styleFrom(
+          foregroundColor: kPeerLineAccent,
+          padding: const EdgeInsets.symmetric(horizontal: 6)),
+      onPressed: () => launchUrlString(url),
+    );
+  }
 }
 
 String _detail(BuildContext context, Map<String, dynamic> detail) {
@@ -202,7 +328,7 @@ class _Property extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 170,
+          width: 150,
           child: Text(translate(name),
               style:
                   TextStyle(fontSize: 14, color: Theme.of(context).hintColor)),

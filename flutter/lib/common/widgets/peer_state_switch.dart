@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../common.dart';
-import 'peer_card.dart' show getOnline;
+import 'peer_card.dart' show PeerUiType, getOnline, peerCardUiType;
 
-/// Which peers all the lists show: those that are online, or the others. It is not saved, so every start begins
-/// with those that are online.
+/// Which peers all the lists show: those that are online, or the others. With one line for a peer the others are
+/// shown in grey between them. It is not saved, so every start begins with those that are online.
 final peerShowOnline = true.obs;
 
 class PeerStateSwitch extends StatelessWidget {
@@ -35,6 +35,7 @@ class PeerStateSwitch extends StatelessWidget {
 
   Widget _side(BuildContext context, bool online, bool selected) {
     final theme = Theme.of(context);
+    final line = peerCardUiType.value == PeerUiType.line;
     return Semantics(
       button: true,
       selected: selected,
@@ -50,9 +51,13 @@ class PeerStateSwitch extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              getOnline(6, online),
+              if (!line) getOnline(6, online),
               Text(
-                translate(online ? 'Online' : 'Offline'),
+                translate(online
+                    ? 'Online'
+                    : line
+                        ? 'All'
+                        : 'Offline'),
                 style: TextStyle(
                   fontSize: 12,
                   color: selected

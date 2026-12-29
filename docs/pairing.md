@@ -154,7 +154,7 @@ The menu of a device in the lists ends with its properties. A client that is sig
 
 ```json
 {
-  "name": "Left", "may_change": true, "team": "ACME", "shared_with_team": true,
+  "name": "Left", "may_change": true, "team": "ACME", "shared_with_team": true, "manage_url": "https://…",
   "details": [
     { "name": "Operating system", "value": "Windows 11 Pro" },
     { "name": "Permanent password", "value": true },
@@ -168,8 +168,47 @@ The menu of a device in the lists ends with its properties. A client that is sig
 - `team` is the team the owner shares the device with or, for the owner, could share it with. `null` without one.
 - With `may_change` the name and the sharing can be changed: `POST /api/orbit/device/change` with `{"id", "name",
   "share_with_team"}`, only what has changed. The answer is the same as above.
+- `manage_url` is the page of the server for this device, for all that the client cannot do. It is opened in the
+  browser, and only with `https`.
 - A refusal has a `message`. If the server does not know the device or the request, the client shows what stands in
   its list.
+
+### Folders
+
+A server may keep the devices in folders. The client asks for them after the list of accessible devices, with
+`GET /api/orbit/folders`:
+
+```json
+{
+  "manage_url": "https://…",
+  "places": [
+    { "place": "own", "name": "", "folders": [{ "folder": "f1", "name": "Dome", "may_delete": true }], "contacts": [] },
+    { "place": "team", "name": "ACME", "folders": [],
+      "contacts": [{ "contact": "c1", "id": "123456789", "name": "Workshop", "folder": "" }] }
+  ]
+}
+```
+
+- A place is a list that others see (`team`) or only the user (`own`). It has one level of folders. `folder` and
+  `contact` are ids of the server that mean nothing to the client.
+- A contact is a device without easy access, noted with its id and a name. It asks for a password like any other.
+- In the list of accessible devices every device has its `place` and its `folder`, empty without one, and `own` if it
+  belongs to the user. So a device is in exactly one folder.
+- With this answer the slim list shows places and folders as a tree. Every other view, and a server that answers
+  `404`, has the list as before.
+
+Changes are `POST` requests. Those for folders and contacts answer with the document above:
+
+| Request | |
+|---|---|
+| `/api/orbit/folder/save` | `{"place", "name"}` for a new folder, `{"folder", "name"}` for another name |
+| `/api/orbit/folder/delete` | `{"folder"}`. What is in it stays, without a folder |
+| `/api/orbit/contact/save` | `{"place", "folder", "id", "name"}`, with `contact` for one that exists |
+| `/api/orbit/contact/delete` | `{"contact"}` |
+| `/api/orbit/device/change` | takes `folder`, too. With another place also `share_with_team`, because the place decides who has the device |
+
+The client asks before a device or a contact changes its place. What is allowed is up to the server: a refusal has a
+`message`, the client shows it and asks for the list again.
 
 ### At the device
 

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
+import 'package:flutter_hbb/models/device_tree_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -18,6 +19,7 @@ class GroupModel {
   final RxBool isSelectedDeviceGroup = false.obs;
   final RxString selectedAccessibleItemName = ''.obs;
   final RxString searchAccessibleItemNameText = ''.obs;
+  final tree = DeviceTreeModel();
   WeakReference<FFI> parent;
   var initialized = false;
   var _cacheLoadOnceFlag = false;
@@ -76,6 +78,7 @@ class GroupModel {
     if (!await _getPeers(tmpPeers)) {
       return;
     }
+    await tree.pull();
     deviceGroups.value = tmpDeviceGroups;
     // me first
     var index = tmpUsers
@@ -345,6 +348,7 @@ class GroupModel {
   reset() async {
     initialized = false;
     groupLoadError.value = '';
+    tree.reset();
     deviceGroups.clear();
     users.clear();
     peers.clear();

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
+import 'package:flutter_hbb/common/widgets/device_tree.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/resizable_side_panel.dart';
@@ -38,7 +39,8 @@ class _MyGroupState extends State<MyGroup> {
                 onPressed: loginDialog, child: Text(translate("Login"))));
       } else if (gFFI.userModel.networkError.isNotEmpty) {
         return netWorkErrorWidget();
-      } else if (gFFI.groupModel.groupLoading.value && gFFI.groupModel.emtpy) {
+      } else if (gFFI.groupModel.groupLoading.value &&
+          (gFFI.groupModel.emtpy || awaitsDeviceTree)) {
         return const Center(
           child: CircularProgressIndicator(),
         );
@@ -53,7 +55,9 @@ class _MyGroupState extends State<MyGroup> {
           Expanded(
               child: Obx(() => stateGlobal.isPortrait.isTrue
                   ? _buildPortrait()
-                  : _buildLandscape())),
+                  : showsDeviceTree
+                      ? DeviceTree(menuPadding: widget.menuPadding)
+                      : _buildLandscape())),
         ],
       );
     });

@@ -20,6 +20,7 @@ import 'peer_state_switch.dart';
 
 typedef PeerFilter = bool Function(Peer peer);
 typedef PeerCardBuilder = Widget Function(Peer peer);
+typedef PeersArrangement = Widget Function(BuildContext context, Peers peers);
 
 class PeerSortType {
   static const String remoteId = 'Remote ID';
@@ -72,12 +73,14 @@ class _PeersView extends StatefulWidget {
   final PeerFilter? peerFilter;
   final PeerCardBuilder peerCardBuilder;
   final PeerTabIndex peerTabIndex;
+  final PeersArrangement? arrangement;
 
   const _PeersView(
       {required this.peers,
       required this.peerCardBuilder,
       required this.peerTabIndex,
       this.peerFilter,
+      this.arrangement,
       Key? key})
       : super(key: key);
 
@@ -97,6 +100,7 @@ class _PeersViewState extends State<_PeersView>
   });
   final space = (isDesktop || isWebDesktop) ? 12.0 : 8.0;
   final _curPeers = <String>{};
+  List<Peer>? _arranged;
   var _lastChangeTime = DateTime.now();
   var _lastQueryPeers = <String>{};
   var _lastQueryTime = DateTime.now();
@@ -185,6 +189,15 @@ class _PeersViewState extends State<_PeersView>
     return ChangeNotifierProvider<Peers>.value(
       value: widget.peers,
       child: Consumer<Peers>(builder: (context, peers, child) {
+        if (widget.arrangement != null) {
+          gFFI.peerTabModel.setCurrentTabCachedPeers([]);
+          if (!identical(_arranged, peers.peers)) {
+            _arranged = peers.peers;
+            _watch(peers.peers);
+            _queryOnlines(true);
+          }
+          return widget.arrangement!(context, peers);
+        }
         if (peers.peers.isEmpty) {
           gFFI.peerTabModel.setCurrentTabCachedPeers([]);
           return Center(
@@ -245,12 +258,14 @@ class _PeersViewState extends State<_PeersView>
     final statesKnown = peers.statesKnown;
     final body = ObxValue<RxList>((filters) {
       final showOnline = peerShowOnline.value;
+      final showAll = !showOnline && peerCardUiType.value == PeerUiType.line;
       return FutureBuilder<List<Peer>>(
         builder: (context, snapshot) {
           if (snapshot.hasData) {
             _watch(snapshot.data!);
-            var peers =
-                snapshot.data!.where((e) => e.online == showOnline).toList();
+            var peers = snapshot.data!
+                .where((e) => showAll || e.online == showOnline)
+                .toList();
             if (peers.length > 1000) peers = peers.sublist(0, 1000);
             gFFI.peerTabModel.setCurrentTabCachedPeers(peers);
             buildOnePeer(Peer peer, bool isPortrait) {
@@ -267,6 +282,8 @@ class _PeersViewState extends State<_PeersView>
               return !isPortrait
                   ? Obx(() => peerCardUiType.value == PeerUiType.list
                       ? Container(height: 45, child: card)
+                      : peerCardUiType.value == PeerUiType.line
+                      ? SizedBox(height: kPeerLineHeight, child: card)
                       : peerCardUiType.value == PeerUiType.grid
                           ? SizedBox(
                               width: 220, height: 140, child: card)
@@ -286,6 +303,14 @@ class _PeersViewState extends State<_PeersView>
                           top: index == 0 ? 0 : space / 2, bottom: space / 2);
                     },
                   )
+                : peerCardUiType.value == PeerUiType.line
+                    ? ListView.builder(
+                        controller: _scrollController,
+                        itemExtent: kPeerLineHeight,
+                        itemCount: peers.length,
+                        itemBuilder: (BuildContext context, int index) =>
+                            buildOnePeer(peers[index], false)
+                                .marginOnly(right: space))
                 : peerCardUiType.value == PeerUiType.list
                     ? ListView.builder(
                         controller: _scrollController,
@@ -466,6 +491,23 @@ abstract class BasePeersView extends StatelessWidget {
         peerCardBuilder: peerCardBuilder,
         peerTabIndex: peerTabIndex);
   }
+}
+
+/// Peers in another order than one card after the other. Their states are asked for as in the lists.
+class ArrangedPeersView extends StatelessWidget {
+  final Peers peers;
+  final PeersArrangement arrangement;
+
+  const ArrangedPeersView(
+      {Key? key, required this.peers, required this.arrangement})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) => _PeersView(
+      peers: peers,
+      peerCardBuilder: (_) => const Offstage(),
+      peerTabIndex: PeerTabIndex.group,
+      arrangement: arrangement);
 }
 
 class RecentPeersView extends BasePeersView {

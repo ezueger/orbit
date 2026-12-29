@@ -178,6 +178,8 @@ const String kOptionHideAbTagsPanel = "hideAbTagsPanel";
 const String kOptionAbTagsPanelWidth = "ab-tags-panel-width";
 const String kOptionAccessibleDevicesPanelWidth =
     "accessible-devices-panel-width";
+const String kOptionDeviceTreeWidth = "device-tree-width";
+const String kOptionDeviceTreeCollapsed = "device-tree-collapsed";
 const String kOptionRemoteMenubarState = "remoteMenubarState";
 const String kOptionPeerSorting = "peer-sorting";
 const String kOptionPeerTabIndex = "peer-tab-index";
@@ -304,7 +306,8 @@ const String kMsgboxTextWaitingForImage = 'Connected, waiting for image...';
 // the executable name of the portable version
 const String kEnvPortableExecutable = "RUSTDESK_APPNAME";
 
-const Color kColorWarn = Color.fromARGB(255, 245, 133, 59);
+// Grey: a peer or a service that is not there is no warning.
+const Color kColorWarn = Color.fromARGB(255, 148, 148, 148);
 const Color kColorCanvas = Colors.black;
 
 const int kMobileDefaultDisplayWidth = 720;

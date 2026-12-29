@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/address_book.dart';
+import 'package:flutter_hbb/common/widgets/device_tree.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/my_group.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
@@ -84,7 +85,11 @@ class _PeerTabPageState extends State<PeerTabPage>
           ? PeerUiType.grid
           : int.parse(uiType) == 1
               ? PeerUiType.tile
-              : PeerUiType.list;
+              : int.parse(uiType) == 2
+                  ? PeerUiType.list
+                  : PeerUiType.line;
+    } else if (isDesktop || isWebDesktop) {
+      peerCardUiType.value = PeerUiType.line;
     }
     hideAbTagsPanel.value =
         bind.mainGetLocalOption(key: kOptionHideAbTagsPanel) == 'Y';
@@ -575,6 +580,14 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   List<Widget> _landscapeRightActions(BuildContext context) {
     final model = Provider.of<PeerTabModel>(context);
+    if (model.currentTab == PeerTabIndex.group.index && showsDeviceTree) {
+      // It has its own search and switch, and its own order.
+      return [
+        _createRefresh(
+            index: PeerTabIndex.group, loading: gFFI.groupModel.groupLoading),
+        _createPeerViewTypeSwitch(context),
+      ];
+    }
     return [
       const PeerStateSwitch().marginOnly(right: 8),
       const PeerSearchBar().marginOnly(right: 13),
@@ -810,7 +823,8 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
     final List<PeerUiType> types = [
       PeerUiType.grid,
       PeerUiType.tile,
-      PeerUiType.list
+      PeerUiType.list,
+      PeerUiType.line
     ];
     final style = TextStyle(
         color: Theme.of(context).textTheme.titleLarge?.color,
@@ -833,13 +847,17 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
                               ? 'Big tiles'
                               : types.indexOf(e) == 1
                                   ? 'Small tiles'
-                                  : 'List'),
+                                  : types.indexOf(e) == 2
+                                      ? 'List'
+                                      : 'Slim list'),
                           child: Icon(
                             e == PeerUiType.grid
                                 ? Icons.grid_view_rounded
                                 : e == PeerUiType.list
                                     ? Icons.view_list_rounded
-                                    : Icons.view_agenda_rounded,
+                                    : e == PeerUiType.line
+                                        ? Icons.reorder_rounded
+                                        : Icons.view_agenda_rounded,
                             size: 18,
                           )),
                       e,
@@ -873,7 +891,9 @@ class _PeerViewDropdownState extends State<PeerViewDropdown> {
               ? Icons.grid_view_rounded
               : peerCardUiType.value == PeerUiType.list
                   ? Icons.view_list_rounded
-                  : Icons.view_agenda_rounded,
+                  : peerCardUiType.value == PeerUiType.line
+                      ? Icons.reorder_rounded
+                      : Icons.view_agenda_rounded,
           size: 18,
         ),
         onTapDown: (details) {

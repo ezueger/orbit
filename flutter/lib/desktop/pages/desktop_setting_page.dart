@@ -29,6 +29,7 @@ import 'package:url_launcher/url_launcher_string.dart';
 import '../../common/widgets/dialog.dart';
 import '../../common/widgets/login.dart';
 import '../../common/widgets/pairing.dart';
+import '../../common/widgets/peer_properties.dart';
 
 const double _kTabWidth = 200;
 const double _kTabHeight = 42;
@@ -2403,7 +2404,13 @@ class _AccountState extends State<_Account> {
     return ListView(
       controller: scrollController,
       children: [
-        _Card(title: 'Account', children: [accountAction(), useInfo()]),
+        _Card(title: 'Account', children: [
+          accountAction(),
+          useInfo(),
+          Obx(() => Row(children: [
+                ManageOnlineLink(gFFI.groupModel.tree.manageUrl.value)
+              ]).marginOnly(left: 9)),
+        ]),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }

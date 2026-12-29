@@ -82,6 +82,9 @@ class PeerPayload {
   String user_name = '';
   String? device_group_name;
   String note = '';
+  bool own = false;
+  String place = '';
+  String folder = '';
 
   PeerPayload.fromJson(Map<String, dynamic> json)
       : id = json['id'] ?? '',
@@ -92,7 +95,10 @@ class PeerPayload {
         device_group_name = json['device_group_names'] is List
             ? json['device_group_names'].join(Peer.deviceGroupSeparator)
             : json['device_group_name'] ?? '',
-        note = json['note'] ?? '';
+        note = json['note'] ?? '',
+        own = json['own'] == true,
+        place = json['place'] ?? '',
+        folder = json['folder'] ?? '';
 
   static Peer toPeer(PeerPayload p) {
     return Peer.fromJson({
@@ -104,7 +110,10 @@ class PeerPayload {
       "alias": p.info['name'],
       "device_group_name": p.device_group_name,
       "note": p.note,
-    });
+    })
+      ..own = p.own
+      ..place = p.place
+      ..folder = p.folder;
   }
 
   static String? _platform(dynamic field) {

@@ -316,6 +316,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("pairing_awaits_owner_tip", "Waiting for the previous owner to agree."),
         ("Waiting account auth", "Please sign in in the browser window that has opened."),
         ("about_notice_tip", "Modified version of {}\nFree software under the GNU AGPL v3, without any warranty."),
+        ("mcp_own_devices_tip", "Only for devices that belong to you and for which you have allowed AI control on the web page of the device."),
         ("ip_blacklist_tip", "Blocked IPs and CIDR subnets are denied even if whitelisted."),
         ("mcp-server-tip", "Let MCP clients such as Claude control remote computers through RustDesk. The client starts RustDesk with --mcp; no network port is opened. Every connection and control request needs your approval."),
     ].iter().cloned().collect();

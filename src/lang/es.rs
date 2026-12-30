@@ -902,6 +902,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installed", ""),
         ("New", ""),
         ("Update now", ""),
+        ("AI control", ""),
+        ("mcp_own_devices_tip", ""),
         ("IP blacklisting", "Lista de bloqueo de IP"),
         ("ip_blacklist_tip", "Las IP y subredes CIDR bloqueadas se deniegan incluso si están en la lista blanca."),
         ("Use IP blacklisting", "Usar la lista de bloqueo de IP"),

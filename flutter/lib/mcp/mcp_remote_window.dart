@@ -93,9 +93,18 @@ Map<String, dynamic> _describe(String peerId, FFI ffi) {
   final pending = ffi.ffiModel.mcpPendingStatus;
   // Unknown until the connection is up. Agents only use connections whose
   // peer identity was verified.
-  final unverified = ffi.ffiModel.secure == false;
+  // The other reason is known once the session has begun.
+  final refused = ffi.ffiModel.secure == false
+      ? 'unverified'
+      : bind.sessionGetCommonSync(
+                  sessionId: ffi.sessionId,
+                  key: 'is-refused-to-agents',
+                  param: '') ==
+              'true'
+          ? 'not_allowed'
+          : null;
   final ready = pending == null &&
-      !unverified &&
+      refused == null &&
       ffi.ffiModel.secure == true &&
       pi.isSet.value &&
       // The window still shows "waiting for image", or a Windows session picker.
@@ -112,11 +121,10 @@ Map<String, dynamic> _describe(String peerId, FFI ffi) {
     'mode': ffi.ffiModel.agentControl ? 'agent' : 'human',
     'ready': ready,
     'is_wayland': pi.isWayland,
-    'state': unverified
-        ? 'unverified'
-        : pending?.state ?? (ready ? 'ready' : 'connecting'),
-    if (unverified)
-      'message': mcpUnverifiedMessage
+    'state':
+        refused ?? pending?.state ?? (ready ? 'ready' : 'connecting'),
+    if (refused != null)
+      'message': mcpRefusal(refused)
     else if (pending?.message != null)
       'message': pending!.message,
     if (ready) ...{

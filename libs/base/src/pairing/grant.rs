@@ -61,6 +61,8 @@ pub struct Grant {
     /// What the server calls this grant in its own log.
     pub reference: String,
     pub rights: Rights,
+    /// Whether the side that controls may let an AI agent do it.
+    pub agent_control: bool,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +75,8 @@ struct Payload {
     #[serde(rename = "ref", default)]
     reference: String,
     rights: Vec<String>,
+    #[serde(default)]
+    agent_control: bool,
 }
 
 impl Grant {
@@ -97,6 +101,7 @@ impl Grant {
             via: payload.via,
             reference: payload.reference,
             rights: Rights::parse(&payload.rights),
+            agent_control: payload.agent_control,
         })
     }
 }
@@ -143,6 +148,10 @@ mod tests {
         let grant = open(&payload()).unwrap();
         assert_eq!((grant.name.as_str(), grant.via), ("Jane", Via::Team));
         assert_eq!(grant.reference, "01-a");
+        assert!(!grant.agent_control);
+        let mut for_agents = payload();
+        for_agents["agent_control"] = json!(true);
+        assert!(open(&for_agents).unwrap().agent_control);
         for (member, value) in [
             ("id", json!("987654321")),
             ("id", json!("")),

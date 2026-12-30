@@ -1431,10 +1431,6 @@ pub fn main_get_local_option(key: String) -> SyncReturn<String> {
 /// an error message, or an empty string once it listens.
 pub fn main_start_mcp_server() -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    if !crate::flutter_mcp::AVAILABLE {
-        return "Not supported".into();
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return crate::mcp_stdio::start()
         .map(|_| crate::flutter_mcp::set_enabled(true))
         .err()
@@ -3335,6 +3331,10 @@ pub fn session_get_common(
     #[allow(unused_variables)] param: String,
 ) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if key == "is-refused-to-agents" {
+            return Some(s.ui_handler.mcp.is_refused_to_agents().to_string());
+        }
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()
         } else if key == "login_method" {

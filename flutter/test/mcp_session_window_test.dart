@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/mcp/mcp_remote_window.dart';
+import 'package:flutter_hbb/mcp/mcp_utils.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,7 @@ class _Model extends FfiModel {
 class _Binding extends Fake implements RustdeskImpl {
   bool lastTab = true;
   bool viewOnly = false;
+  bool refusedToAgents = false;
 
   @override
   bool sessionGetToggleOptionSync(
@@ -39,7 +41,7 @@ class _Binding extends Fake implements RustdeskImpl {
           required String key,
           required String param,
           dynamic hint}) =>
-      'false';
+      '${key == 'is-refused-to-agents' && refusedToAgents}';
   @override
   String sessionGetAgentControl({required UuidValue sessionId, dynamic hint}) =>
       'grant';
@@ -142,6 +144,19 @@ void main() {
     session.ffiModel.setConnectionType('peer', false, true, 'TCP');
     final s = await describe();
     expect(s['state'], 'unverified');
+    expect(s['ready'], isFalse);
+    expect(s.containsKey('displays'), isFalse);
+  });
+
+  test('a device the server has not opened to agents is never ready', () async {
+    session.ffiModel.pi.isSet.value = true;
+    session.ffiModel.waitForFirstImage.value = false;
+    session.ffiModel.setConnectionType('peer', true, true, 'TCP');
+    expect(await describe(), containsPair('ready', true));
+    binding.refusedToAgents = true;
+    final s = await describe();
+    expect(s['state'], 'not_allowed');
+    expect(s['message'], mcpNotAllowedMessage);
     expect(s['ready'], isFalse);
     expect(s.containsKey('displays'), isFalse);
   });

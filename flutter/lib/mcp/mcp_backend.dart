@@ -204,6 +204,14 @@ class RustDeskMcpBackend implements McpBackend {
 
   void _checkGrant(String sessionId, McpInputState input) {
     _checkRunning();
+    // The login of a session can end a grant between any two calls. Say why.
+    if (bind.sessionGetCommonSync(
+            sessionId: UuidValue(sessionId),
+            key: 'is-refused-to-agents',
+            param: '') ==
+        'true') {
+      throw McpToolException(mcpNotAllowedMessage);
+    }
     input.checkActive();
     if (!identical(_inputFor(sessionId), input) ||
         bind.sessionGetAgentControl(sessionId: UuidValue(sessionId)) !=
@@ -413,9 +421,8 @@ class RustDeskMcpBackend implements McpBackend {
   @override
   Future<String> requestControl(String sessionId) async {
     final s = await _find(sessionId);
-    if (s['state'] == 'unverified') {
-      throw McpToolException(mcpUnverifiedMessage);
-    }
+    final refusal = mcpRefusal(s['state'] as String?);
+    if (refusal != null) throw McpToolException(refusal);
     try {
       await _requestControl(sessionId, _ControlApproval.prompt);
       return 'Granted. The connection is now under agent control.';
@@ -489,8 +496,10 @@ class RustDeskMcpBackend implements McpBackend {
       }
       if (granted != true) return null;
     }
-    await _find(sessionId);
+    final refusal =
+        mcpRefusal((await _find(sessionId))['state'] as String?);
     checkCurrent();
+    if (refusal != null) throw McpToolException(refusal);
     final input = McpInputState(grantId);
     if (!bind.sessionTrySetAgentControl(
         sessionId: UuidValue(sessionId),
@@ -525,8 +534,9 @@ class RustDeskMcpBackend implements McpBackend {
         continue;
       }
       final state = s['state'] as String;
-      // RustDesk has ended any agent control of an unverified connection.
-      if (state == 'unverified') throw McpToolException(mcpUnverifiedMessage);
+      // RustDesk has ended any agent control of such a connection.
+      final refusal = mcpRefusal(state);
+      if (refusal != null) throw McpToolException(refusal);
       if (input != null) _checkGrant(sessionId, input);
       if (state == 'error') {
         final reason = s['message'] ?? 'unknown error';

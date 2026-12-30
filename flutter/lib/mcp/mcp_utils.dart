@@ -18,6 +18,19 @@ const String mcpUnverifiedMessage =
     'direct IP address, or a server without a key), so the agent may not use '
     'it. Connect through an ID server with a key.';
 
+const String mcpNotAllowedMessage =
+    'An AI agent may not use this device. Only the account the device belongs '
+    'to can allow that, on the web page of the device, and this client has to '
+    'be signed in with that account. The session stays open for the user. '
+    'Once it is allowed, the device has to be connected again.';
+
+/// Why agents may not use a session in this state.
+String? mcpRefusal(String? state) => switch (state) {
+      'unverified' => mcpUnverifiedMessage,
+      'not_allowed' => mcpNotAllowedMessage,
+      _ => null,
+    };
+
 final List<RegExp> _kMcpDirectAddress = [
   RegExp(
       r'^(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(:\d+)?$'),
@@ -160,6 +173,7 @@ const Set<String> kMcpBlockedStates = {
   'needs_2fa',
   'error',
   'unverified',
+  'not_allowed',
 };
 
 typedef McpConnectionStatus = ({String state, String? message});
@@ -201,6 +215,7 @@ String? mcpNextStep(String state) {
       return 'Ask the user to enter the two-factor code in the RustDesk '
           'window. When they have, call get_session.';
     case 'unverified':
+    case 'not_allowed':
       return 'The agent may not use this session; it stays open for the user.';
     case 'error':
       return 'The connection failed. The user can retry or close it in the '

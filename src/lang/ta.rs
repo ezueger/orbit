@@ -902,6 +902,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Installed", ""),
         ("New", ""),
         ("Update now", ""),
+        ("AI control", ""),
+        ("mcp_own_devices_tip", ""),
         ("IP blacklisting", ""),
         ("ip_blacklist_tip", ""),
         ("Use IP blacklisting", "தடுக்கப்பட்ட IP முகவரிகளின் பட்டியலைப் பயன்படுத்து"),

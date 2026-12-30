@@ -195,9 +195,7 @@ pub fn core_main() -> Option<CoreMainAction> {
 
     #[cfg(feature = "flutter")]
     if args == ["--mcp"] {
-        if crate::flutter_mcp::AVAILABLE {
-            crate::mcp_stdio::run_stdio();
-        }
+        crate::mcp_stdio::run_stdio();
         return None;
     }
 

@@ -33,6 +33,7 @@ class _Binding extends Fake implements RustdeskImpl {
 
   String tab = '';
   String grant = '';
+  bool refusedToAgents = false;
 
   @override
   String mainGetAppNameSync({dynamic hint}) => 'RustDesk';
@@ -69,6 +70,14 @@ class _Binding extends Fake implements RustdeskImpl {
   @override
   String sessionGetAgentControl({required UuidValue sessionId, dynamic hint}) =>
       grant;
+
+  @override
+  String? sessionGetCommonSync(
+          {required UuidValue sessionId,
+          required String key,
+          required String param,
+          dynamic hint}) =>
+      '${key == 'is-refused-to-agents' && refusedToAgents}';
 
   final replies = <(int, String)>[];
 
@@ -192,14 +201,7 @@ void main() {
     await manager.sync();
     expect(manager.running, isFalse);
     expect(await platformFFI.tryHandle(ping), isFalse);
-  }, skip: !kMcpServerAvailable);
-
-  test('the option alone does not start the server', () async {
-    binding.options[kOptionEnableMcpServer] = 'Y';
-    await McpServerManager.instance.sync();
-    expect(McpServerManager.instance.running, isFalse);
-    binding.options.remove(kOptionEnableMcpServer);
-  }, skip: kMcpServerAvailable);
+  });
 
   test('a session under human control returns no screenshot', () async {
     binding.tab = '00000000-0000-4000-8000-000000000001';
@@ -234,8 +236,9 @@ void main() {
             {
               'peer_id': '123',
               'session_id': binding.tab,
-              'ready': true,
-              'state': 'ready',
+              'ready': !binding.refusedToAgents,
+              'state': binding.refusedToAgents ? 'not_allowed' : 'ready',
+              if (binding.refusedToAgents) 'message': mcpNotAllowedMessage,
               'input_allowed': inputAllowed,
             }
           ]);
@@ -269,6 +272,15 @@ void main() {
         inputAllowed = false;
         await expectLater(backend.pressKey(binding.tab, 'a', const []),
             toolError(mcpInputDisabledMessage));
+        // The device let the user in, but not agents: RustDesk ended the grant.
+        inputAllowed = true;
+        binding.refusedToAgents = true;
+        await expectLater(
+            backend.pressKey(binding.tab, 'a', const []),
+            throwsA(isA<McpToolException>().having(
+                (e) => e.message, 'message', contains(mcpNotAllowedMessage))));
+        await expectLater(
+            backend.screenshot(binding.tab), toolError(mcpNotAllowedMessage));
         // RustDesk ended the grant, e.g. after an unverified reconnect.
         binding.grant = '';
         expect((await backend.connect('123'))['mode'], 'human');
@@ -331,7 +343,7 @@ void main() {
 
     await rustDeskWinManager.unregisterActiveWindow(sessionWindow);
     expect(calls, isNot(contains('close')));
-  }, skip: !kMcpServerAvailable);
+  });
 
   testWidgets('control approval, cancellation and expiry differ',
       (tester) async {

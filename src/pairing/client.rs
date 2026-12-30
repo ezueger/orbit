@@ -9,7 +9,7 @@ use crate::{
 };
 use base::{
     message_proto::{self, Hash, LoginResponse, Message, Misc, Pairing},
-    pairing::{display_name, Auth},
+    pairing::{self, display_name, Auth, Grant},
 };
 use hbb_common::{
     anyhow::{self, anyhow},
@@ -54,6 +54,8 @@ pub struct Peer {
     pub grant: String,
     /// What the API server calls it.
     pub name: String,
+    /// The last grant lets an AI agent control the device.
+    agent_control: bool,
     /// The key the user went on with although the API server knows the device with another one.
     accepted_key: Option<Vec<u8>>,
     /// When the API server did not answer.
@@ -82,6 +84,17 @@ impl Peer {
 
     fn has_auth(&self, auth: Auth) -> bool {
         self.auth == auth.as_str()
+    }
+
+    /// Whether an AI agent may use this session: only if the API server has signed that, and the
+    /// device has let the user in with that very grant. A build without pairing leaves it to the
+    /// user alone.
+    pub fn may_be_used_by_agent(&self) -> bool {
+        !super::enabled() || self.is_granted_to_agent()
+    }
+
+    fn is_granted_to_agent(&self) -> bool {
+        self.agent_control && self.has_auth(Auth::Grant)
     }
 
     /// Such a session cannot switch sides, and the device would say so too late.
@@ -120,6 +133,20 @@ impl Device {
 
     fn signed_id_pk(&self) -> String {
         crate::encode64(&self.signed_id_pk)
+    }
+
+    /// Whether this grant lets an AI agent control the device. It is checked as the device checks
+    /// it: an answer that is not signed must not be enough.
+    fn is_open_to_agents(&self, keys: &pairing::ServerKeys, grant: &str, nonce: &[u8]) -> bool {
+        let device = pairing::Device {
+            id: &self.id,
+            pk: &self.pk,
+        };
+        nonce
+            .try_into()
+            .ok()
+            .and_then(|nonce| Grant::open(keys, grant, device, nonce).ok())
+            .map_or(false, |grant| grant.agent_control)
     }
 }
 
@@ -262,6 +289,7 @@ pub async fn request_access(
     let (device, accept_new_key) = {
         let mut login = login.write().unwrap();
         login.pairing.grant.clear();
+        login.pairing.agent_control = false;
         if hash.grant_nonce.is_empty() || !super::enabled() || !user_api::is_signed_in() {
             return Access::Denied;
         }
@@ -289,7 +317,10 @@ pub async fn request_access(
     login.write().unwrap().pairing.failed = failed.then(Instant::now);
     match answer {
         Ok(answer) => {
+            let agent_control =
+                device.is_open_to_agents(&super::keys(), &answer.grant, &hash.grant_nonce);
             let mut login = login.write().unwrap();
+            login.pairing.agent_control = agent_control;
             login.pairing.grant = answer.grant;
             login.pairing.name = answer.name.unwrap_or_default();
             Access::Granted
@@ -590,5 +621,70 @@ mod tests {
             ..Default::default()
         });
         assert!(by_grant.is_opened_by_grant());
+    }
+
+    #[test]
+    fn an_agent_needs_a_grant_that_says_so_and_is_signed() {
+        use hbb_common::sodiumoxide::base64::{encode, Variant::UrlSafeNoPadding};
+        let (pk, sk) = sign::gen_keypair();
+        let keys = pairing::ServerKeys::parse(&format!("k:{}", crate::encode64(pk))).unwrap();
+        let device = Device {
+            id: "123456789".to_owned(),
+            pk: vec![1; 32],
+            signed_id_pk: Vec::new(),
+        };
+        let nonce = [7; pairing::NONCE_LEN];
+        let payload = json!({
+            "id": "123456789",
+            "pk": crate::encode64([1; 32]),
+            "nonce": crate::encode64(nonce),
+            "name": "Jane",
+            "via": "owner",
+            "rights": ["keyboard"],
+            "agent_control": true,
+        });
+        let is_open = |payload: &Value, sk: &sign::SecretKey, nonce: &[u8]| {
+            let signed = format!("grant1.k.{}", encode(payload.to_string(), UrlSafeNoPadding));
+            let signature = sign::sign_detached(signed.as_bytes(), sk);
+            let grant = format!("{signed}.{}", encode(signature, UrlSafeNoPadding));
+            device.is_open_to_agents(&keys, &grant, nonce)
+        };
+        assert!(is_open(&payload, &sk, &nonce));
+        assert!(!is_open(&payload, &sign::gen_keypair().1, &nonce));
+        assert!(!is_open(&payload, &sk, &[8; pairing::NONCE_LEN]));
+        assert!(!is_open(&payload, &sk, &[]));
+        for (member, value) in [
+            ("agent_control", json!(false)),
+            ("agent_control", json!("true")),
+            ("id", json!("987654321")),
+            ("pk", json!(crate::encode64([2; 32]))),
+        ] {
+            let mut changed = payload.clone();
+            changed[member] = value;
+            assert!(!is_open(&changed, &sk, &nonce), "{}", member);
+        }
+        let mut without = payload.clone();
+        without.as_object_mut().unwrap().remove("agent_control");
+        assert!(!is_open(&without, &sk, &nonce));
+    }
+
+    #[test]
+    fn an_agent_needs_a_session_that_began_with_the_grant() {
+        let peer = |agent_control, auth: &str| {
+            let mut peer = Peer {
+                agent_control,
+                ..Default::default()
+            };
+            peer.login_answered(&LoginResponse {
+                session_auth: auth.to_owned(),
+                ..Default::default()
+            });
+            peer.is_granted_to_agent()
+        };
+        assert!(peer(true, "grant"));
+        assert!(!peer(false, "grant"));
+        for auth in ["permanent_password", "one_time_password", "approval", ""] {
+            assert!(!peer(true, auth), "{}", auth);
+        }
     }
 }

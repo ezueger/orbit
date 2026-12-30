@@ -759,6 +759,11 @@ impl InvokeUiSession for FlutterHandler {
         );
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn set_agent_allowed(&self, allowed: bool) {
+        crate::flutter_mcp::set_agent_allowed(&self.mcp, allowed);
+    }
+
     fn set_fingerprint(&self, fingerprint: String) {
         self.push_event("fingerprint", &[("fingerprint", &fingerprint)], &[]);
     }

@@ -67,11 +67,24 @@ without grants for a minute.
 | `via` | by which right: `owner`, `team` or `support`. The device shows it in its own words |
 | `ref` | id of the entry in the log of the server |
 | `rights` | names of `ControlPermissions` in lower case with underscores. An upper limit: what is missing is denied, the rest follows the settings of the device |
+| `agent_control` | whether an AI agent may control the device in this session (see "AI agents"). Missing means no |
 
 The number ends with its first use, with the connection and after two minutes. No clock is needed.
 
 A grant stands for the password and nothing else. Two-factor code, address whitelist and confirmation by
 click stay in force. A trusted device does not replace the two-factor code here.
+
+### AI agents
+
+An MCP client on the computer of the user can control a device through this client, if the user has switched the MCP
+server on and agrees to every connection. In a build with `pairing-keys` the API server has a say, too: an agent gets
+neither the screen nor the input of a session unless its grant has `agent_control` and the device has let the user in with
+that very grant. A session that began with a password or by a click is not enough, and neither is an unsigned answer: the
+client checks the grant as the device does.
+
+For which devices and accounts that is, is up to the server. The client says so each time a session begins, so a change
+counts from the next connection on, and a reconnect asks again. A session that is not open to agents stays open for the
+user. The agent reads `not_allowed` as its state, and why.
 
 A session that began with a grant or a guest password cannot switch sides: the session that comes back
 begins without a login and would know neither the limits nor the end of the access. The client says so

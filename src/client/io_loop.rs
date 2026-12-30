@@ -1792,7 +1792,15 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_peer(&mut self, data: &[u8], peer: &mut Stream) -> bool {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             if let Some(message::Union::LoginResponse(lr)) = msg_in.union.as_ref() {
-                self.handler.lc.write().unwrap().pairing.login_answered(lr);
+                let may_be_used_by_agent = {
+                    let mut lc = self.handler.lc.write().unwrap();
+                    lc.pairing.login_answered(lr);
+                    lc.pairing.may_be_used_by_agent()
+                };
+                // A refusal, such as the question for a two-factor code, decides nothing yet.
+                if lr.has_peer_info() {
+                    self.handler.set_agent_allowed(may_be_used_by_agent);
+                }
             }
             match msg_in.union {
                 Some(message::Union::VideoFrame(vf)) => {

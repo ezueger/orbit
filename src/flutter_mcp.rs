@@ -28,10 +28,6 @@ const MAX_SCREENSHOTS: usize = 4;
 // echoes it.
 const MCP_REQUEST_SEPARATOR: char = '#';
 
-/// Agents cannot drive sessions of this client: no setting and no command line
-/// turns the server on.
-pub(crate) const AVAILABLE: bool = false;
-
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the MCP server was started in this process. The hooks in existing
@@ -66,11 +62,19 @@ pub struct ConnectionInput {
     /// The current native connection did not verify the peer's identity.
     /// Written and read under `owner`.
     unverified: AtomicBool,
+    /// The current session is not open to agents. Known once it has begun; written and read under
+    /// `owner`, too.
+    refused: AtomicBool,
 }
 
 impl ConnectionInput {
     pub fn id(&self) -> SessionID {
         *self.id.get_or_init(SessionID::new_v4)
+    }
+
+    /// The user may go on with the session, an agent may not use it.
+    pub fn is_refused_to_agents(&self) -> bool {
+        self.refused.load(Ordering::SeqCst)
     }
 }
 
@@ -226,7 +230,9 @@ pub fn try_set_agent_control(
         return false;
     }
     let mut owner = mcp.owner.write().unwrap();
-    if !grant_id.is_empty() && mcp.unverified.load(Ordering::SeqCst) {
+    if !grant_id.is_empty()
+        && (mcp.unverified.load(Ordering::SeqCst) || mcp.is_refused_to_agents())
+    {
         return false;
     }
     // The originating tab may have closed while the grant waited for the owner lock.
@@ -308,6 +314,16 @@ pub fn set_connection_verified(mcp: &ConnectionInput, secure: bool) {
     let mut owner = mcp.owner.write().unwrap();
     mcp.unverified.store(!secure, Ordering::SeqCst);
     if !secure && !owner.grant_id.is_empty() {
+        owner.reset();
+    }
+}
+
+/// Said each time a session begins, so that a reconnect asks again. An agent may have had control
+/// since before the login, when nothing could reach the peer yet.
+pub fn set_agent_allowed(mcp: &ConnectionInput, allowed: bool) {
+    let mut owner = mcp.owner.write().unwrap();
+    mcp.refused.store(!allowed, Ordering::SeqCst);
+    if !allowed && !owner.grant_id.is_empty() {
         owner.reset();
     }
 }
@@ -1335,6 +1351,42 @@ mod tests {
         assert!(receiver.try_recv().is_err());
 
         session.ui_handler.set_connection_type(true, false, "TCP");
+        set_agent_control(id, "again".into());
+        crate::flutter_ffi::session_close(id);
+    }
+
+    #[test]
+    fn a_session_that_is_not_open_to_agents_ends_agent_control() {
+        use crate::ui_session_interface::InvokeUiSession;
+        let (id, session) = session();
+        let connection = session.ui_handler.mcp.id().to_string();
+        let mut receiver = capture(&session);
+        // Granted when the window opened, before the login.
+        set_agent_control(id, "grant".into());
+        while receiver.try_recv().is_ok() {}
+        session.ui_handler.set_agent_allowed(true);
+        assert_eq!(agent_control_grant(&id), "grant");
+        assert!(!session.ui_handler.mcp.is_refused_to_agents());
+
+        // The next login of a session that reconnects, after the owner has changed his mind.
+        session.ui_handler.set_agent_allowed(false);
+        assert!(agent_control_grant(&id).is_empty());
+        assert!(session.ui_handler.mcp.is_refused_to_agents());
+        assert!(!input_string(id, "grant", "text").is_empty());
+        for initial in [false, true] {
+            assert!(!try_set_agent_control(
+                id,
+                &connection,
+                "again".into(),
+                initial
+            ));
+        }
+        assert!(receiver.try_recv().is_err());
+        // The human goes on.
+        crate::flutter_ffi::session_input_string(id, "text".into());
+        assert!(receiver.try_recv().is_ok());
+
+        session.ui_handler.set_agent_allowed(true);
         set_agent_control(id, "again".into());
         crate::flutter_ffi::session_close(id);
     }

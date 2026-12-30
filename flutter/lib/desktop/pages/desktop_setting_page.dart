@@ -415,8 +415,7 @@ class _GeneralState extends State<_General> {
   @override
   Widget build(BuildContext context) {
     final scrollController = ScrollController();
-    final showMcpServer =
-        kMcpServerAvailable && !isWeb && !bind.isIncomingOnly();
+    final showMcpServer = !isWeb && !bind.isIncomingOnly();
     return ListView(
       controller: scrollController,
       // The MCP card, once on, makes lazy scroll-extent estimates jump at the
@@ -751,6 +750,14 @@ class _GeneralState extends State<_General> {
           },
         ),
       ),
+      // Empty if this client knows no owners.
+      futureBuilder(
+          future: bind.mainGetCommon(key: 'pairing'),
+          hasData: (data) => data.isEmpty
+              ? const Offstage()
+              : Row(children: [
+                  Expanded(child: Text(translate('mcp_own_devices_tip')))
+                ]).marginOnly(left: _kContentHMargin)),
       if (mainGetLocalBoolOptionSync(kOptionEnableMcpServer))
         const _McpConnectionInfo(),
     ]);

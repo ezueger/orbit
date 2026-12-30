@@ -115,8 +115,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   @override
   void initState() {
     super.initState();
-    mcpWindowActive.value = kMcpServerAvailable &&
-        mainGetLocalBoolOptionSync(kOptionEnableMcpServer);
+    mcpWindowActive.value = mainGetLocalBoolOptionSync(kOptionEnableMcpServer);
 
     if (!_isScreenRectSet) {
       Future.delayed(Duration.zero, () {

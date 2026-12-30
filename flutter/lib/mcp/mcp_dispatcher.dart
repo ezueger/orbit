@@ -173,6 +173,7 @@ const _sessionSchema = {
         'waiting_for_remote_accept',
         'error',
         'unverified',
+        'not_allowed',
       ],
     },
     'message': {'type': 'string'},
@@ -290,7 +291,8 @@ class McpDispatcher {
             'blocked. `human` means the human is in control: you cannot use it '
             'until request_control is granted. `state` is `connecting`, '
             '`ready`, `needs_password`, `wrong_password`, `needs_2fa`, '
-            '`waiting_for_remote_accept`, `unverified` or `error`, with a '
+            '`waiting_for_remote_accept`, `unverified`, `not_allowed` or '
+            '`error`, with a '
             '`next_step` when it is not ready. `displays` gives each '
             'display\'s size and position.',
         {},

@@ -371,9 +371,13 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// UI for the remote ID TextField, in one line to leave the height of the window to the list below.
   /// Search for a peer.
   Widget _buildRemoteIDTextField(BuildContext context) {
+    // On the accent color, the button and the menu show by their outline.
+    const line = BorderSide(color: Colors.white70);
+    final fieldBorder = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      color: MyTheme.accent.withOpacity(0.12),
+      color: MyTheme.accent,
       child: Ink(
         child: Row(
           children: [
@@ -382,16 +386,13 @@ class _ConnectionPageState extends State<ConnectionPage>
                 translate('Control Remote Desktop'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style:
-                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white),
               ),
             ),
-            Tooltip(
-              waitDuration: const Duration(milliseconds: 300),
-              message: translate('id_input_tip'),
-              child: Icon(Icons.help_outline_outlined,
-                  size: 16, color: Theme.of(context).hintColor),
-            ).marginOnly(left: 4, right: 12),
+            const SizedBox(width: 12),
             SizedBox(
                 width: 180,
                 child: RawAutocomplete<Peer>(
@@ -468,6 +469,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                               fillColor:
                                   Theme.of(context).scaffoldBackgroundColor,
                               hoverColor: Colors.transparent,
+                              enabledBorder: fieldBorder,
+                              focusedBorder: fieldBorder,
                               isDense: true,
                               counterText: '',
                               hintText: _idInputFocused.value
@@ -560,6 +563,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                 SizedBox(
                   height: 28.0,
                   child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        side: line),
                     onPressed: () {
                       onConnect();
                     },
@@ -571,7 +578,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   height: 28.0,
                   width: 28.0,
                   decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).dividerColor),
+                    border: Border.fromBorderSide(line),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Center(
@@ -582,9 +589,11 @@ class _ConnectionPageState extends State<ConnectionPage>
                               child: _menuOpen.value
                                   ? Transform.rotate(
                                       angle: pi,
-                                      child: Icon(IconFont.more, size: 14),
+                                      child: Icon(IconFont.more,
+                                          size: 14, color: Colors.white),
                                     )
-                                  : Icon(IconFont.more, size: 14),
+                                  : Icon(IconFont.more,
+                                      size: 14, color: Colors.white),
                               onTapDown: (e) {
                                 offset = e.globalPosition;
                               },

@@ -9,6 +9,7 @@ import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:uuid/uuid.dart';
 
+import 'mcp_consent.dart';
 import 'mcp_dispatcher.dart';
 import 'mcp_display.dart';
 import 'mcp_input.dart';
@@ -33,9 +34,17 @@ enum _ControlApproval { newConnection, prompt }
 
 class RustDeskMcpBackend implements McpBackend {
   /// True grants initial control too; false denies, null means approval expired.
-  final Future<bool?> Function(String peerId) approveConnect;
+  final Future<bool?> Function(McpQuestion question) approveConnect;
 
-  RustDeskMcpBackend({required this.approveConnect});
+  /// What the server says about a device before it is connected. Only a hint: the grant of the
+  /// session decides. Null if it is not known.
+  final Future<McpTerms?> Function(String peerId)? askTerms;
+
+  final McpConsents _consents;
+
+  RustDeskMcpBackend(
+      {required this.approveConnect, this.askTerms, McpConsents? consents})
+      : _consents = consents ?? McpConsents();
 
   bool _stopped = false;
 
@@ -117,7 +126,7 @@ class RustDeskMcpBackend implements McpBackend {
             bind.sessionMcpConnectionId(sessionId: UuidValue(id));
         final session = _withNextStep({
           ...s,
-          'mode': _holds(id, _input[connection]) ? 'agent' : 'human',
+          'mode': _mode(id, _input[connection]),
         });
         sessions.add(session);
         if (connection.isNotEmpty && session['ready'] == true) {
@@ -160,7 +169,9 @@ class RustDeskMcpBackend implements McpBackend {
   Future<Map<String, dynamic>> _writable(String sessionId) async {
     final s = await _ready(sessionId);
     if (s['mode'] != 'agent') {
-      throw McpToolException(mcpHumanControlMessage);
+      throw McpToolException(s['mode'] == 'view'
+          ? mcpWatchOnlyMessage
+          : mcpHumanControlMessage);
     }
     if (s['input_allowed'] == false) {
       throw McpToolException(mcpInputDisabledMessage);
@@ -196,27 +207,51 @@ class RustDeskMcpBackend implements McpBackend {
       _input[bind.sessionMcpConnectionId(sessionId: UuidValue(sessionId))];
 
   // RustDesk can end a grant on its own, e.g. when a reconnect is not verified.
-  bool _holds(String sessionId, McpInputState? input) =>
-      input != null &&
-      input.active &&
+  bool _controls(String sessionId, McpInputState input) =>
       bind.sessionGetAgentControl(sessionId: UuidValue(sessionId)) ==
-          input.grantId;
+      input.grantId;
+
+  bool _watches(String sessionId, McpInputState input) =>
+      mcpWatchGrant(UuidValue(sessionId)) == input.grantId;
+
+  String _mode(String sessionId, McpInputState? input) {
+    if (input == null || !input.active) return 'human';
+    final controls = _controls(sessionId, input);
+    if (!controls && !_watches(sessionId, input)) return 'human';
+    if (!_isAgreed(sessionId, input, controls)) return 'human';
+    return controls ? 'agent' : 'view';
+  }
+
+  /// Whether the user has agreed to what the agent has, or need not be asked. A session may have
+  /// been opened on what the server said before; now its grant says what counts.
+  bool _isAgreed(String sessionId, McpInputState input, bool controls) {
+    final terms = mcpSessionTerms(UuidValue(sessionId));
+    // Before the login nothing reaches the peer.
+    if (terms == null || terms == input.checked) return true;
+    final agreed = input.mayControl ||
+        (!controls && input.mayWatch) ||
+        _consents.covers(input.peerId, terms, control: controls);
+    // A yes that runs out later does not end the session.
+    if (agreed) input.checked = terms;
+    return agreed;
+  }
 
   void _checkGrant(String sessionId, McpInputState input) {
     _checkRunning();
     // The login of a session can end a grant between any two calls. Say why.
-    if (bind.sessionGetCommonSync(
-            sessionId: UuidValue(sessionId),
-            key: 'is-refused-to-agents',
-            param: '') ==
-        'true') {
+    if (mcpSessionTerms(UuidValue(sessionId))?.view == false) {
       throw McpToolException(mcpNotAllowedMessage);
     }
     input.checkActive();
+    final controls = _controls(sessionId, input);
     if (!identical(_inputFor(sessionId), input) ||
-        bind.sessionGetAgentControl(sessionId: UuidValue(sessionId)) !=
-            input.grantId) {
+        (!controls && !_watches(sessionId, input))) {
       throw McpToolException('Control changed; this operation was cancelled.');
+    }
+    if (!_isAgreed(sessionId, input, controls)) {
+      unawaited(_releaseInput(_connectionId(sessionId), input)
+          .then((_) => _refreshControl()));
+      throw McpToolException(mcpAskUserMessage);
     }
   }
 
@@ -270,6 +305,9 @@ class RustDeskMcpBackend implements McpBackend {
   Future<void> takeOver(String sessionId, String grantId) async {
     final input = _inputFor(sessionId);
     if (input == null || input.grantId != grantId) return;
+    // From now on the agent has to ask, whatever the owner has set.
+    input.opened = false;
+    _consents.forget(input.peerId);
     _controlRequests.remove(_connectionId(sessionId));
     await releaseHeld(sessionId);
     await _refreshControl();
@@ -367,12 +405,22 @@ class RustDeskMcpBackend implements McpBackend {
           'agent may not open it. Ask the user to connect it in RustDesk, '
           'then call request_control.');
     }
-    final allowed = await approveConnect(peerId);
-    if (allowed == null) {
-      throw McpToolException('Connection approval timed out for $peerId.');
-    }
-    if (!allowed) {
-      throw McpToolException('The user denied the connection to $peerId.');
+    final terms = await askTerms?.call(peerId);
+    _checkRunning();
+    if (terms?.view == false) throw McpToolException(mcpNotAllowedMessage);
+    final watchOnly = terms?.watchOnly ?? false;
+    final question = McpQuestion(peerId,
+        watchOnly: watchOnly, until: _consents.until(terms));
+    final ask = !_consents.covers(peerId, terms, control: !watchOnly);
+    if (ask) {
+      final allowed = await approveConnect(question);
+      if (allowed == null) {
+        throw McpToolException('Connection approval timed out for $peerId.');
+      }
+      if (!allowed) {
+        throw McpToolException('The user denied the connection to $peerId.');
+      }
+      _consents.remember(question);
     }
     // The human may have opened this peer while the prompt was up. That
     // session stays theirs; the next connect call returns it unchanged.
@@ -413,8 +461,9 @@ class RustDeskMcpBackend implements McpBackend {
       await Future.delayed(const Duration(milliseconds: 250));
     }
     // A new tab can still be attached to an existing native connection.
-    final input =
-        await _requestControl(sessionId, _ControlApproval.newConnection);
+    final input = await _requestControl(
+        sessionId, _ControlApproval.newConnection,
+        peerId: peerId, agreedTo: ask ? question : null);
     return (sessionId: sessionId, input: input);
   }
 
@@ -424,16 +473,21 @@ class RustDeskMcpBackend implements McpBackend {
     final refusal = mcpRefusal(s['state'] as String?);
     if (refusal != null) throw McpToolException(refusal);
     try {
-      await _requestControl(sessionId, _ControlApproval.prompt);
-      return 'Granted. The connection is now under agent control.';
+      final input = await _requestControl(sessionId, _ControlApproval.prompt,
+          peerId: s['peer_id'] as String);
+      return _controls(sessionId, input)
+          ? 'Granted. The connection is now under agent control.'
+          : 'Granted. $mcpWatchOnlyMessage';
     } on TimeoutException {
       return 'Not granted yet: the user has not answered the request in the '
           'RustDesk window. Call request_control again to keep waiting.';
     }
   }
 
+  /// [agreedTo] is what the user has already been asked.
   Future<McpInputState> _requestControl(
-      String sessionId, _ControlApproval approval) async {
+      String sessionId, _ControlApproval approval,
+      {required String peerId, McpQuestion? agreedTo}) async {
     _checkRunning();
     final connectionId = _connectionId(sessionId);
     var request = _controlRequests[connectionId];
@@ -443,12 +497,20 @@ class RustDeskMcpBackend implements McpBackend {
       throw McpToolException('Control has already been requested for this '
           'connection. Call connect again to get its current state.');
     }
-    if (request == null && _holds(sessionId, current)) return current!;
+    if (request == null && current != null) {
+      final mode = _mode(sessionId, current);
+      if (mode == 'agent' ||
+          (mode == 'view' &&
+              mcpSessionTerms(UuidValue(sessionId))?.control != true)) {
+        return current;
+      }
+    }
     if (request == null) {
       final id = Uuid().v4();
       request = (
         id: id,
-        result: _grantControl(sessionId, connectionId, id, approval)
+        result: _grantControl(
+            sessionId, connectionId, id, approval, peerId, agreedTo)
       );
       _controlRequests[connectionId] = request;
     }
@@ -472,8 +534,13 @@ class RustDeskMcpBackend implements McpBackend {
     }
   }
 
-  Future<McpInputState?> _grantControl(String sessionId, String connectionId,
-      String grantId, _ControlApproval approval) async {
+  Future<McpInputState?> _grantControl(
+      String sessionId,
+      String connectionId,
+      String grantId,
+      _ControlApproval approval,
+      String peerId,
+      McpQuestion? agreedTo) async {
     void checkCurrent() {
       _checkRunning();
       if (_controlRequests[connectionId]?.id != grantId ||
@@ -482,10 +549,17 @@ class RustDeskMcpBackend implements McpBackend {
       }
     }
 
+    final previous = _input[connectionId];
     // Yield before checking the request so the caller can register it.
     await _releaseConnection(connectionId);
     checkCurrent();
-    if (approval == _ControlApproval.prompt) {
+    final isNew = approval == _ControlApproval.newConnection;
+    // Still true for a connection that the agent gave back itself.
+    final opened = isNew || previous?.opened == true;
+    final terms = mcpSessionTerms(UuidValue(sessionId));
+    if (!isNew &&
+        !(opened &&
+            _consents.covers(peerId, terms, control: terms?.control ?? true))) {
       final granted = await _callWindow(
           kWindowEventMcpRequestControl,
           {'session_id': sessionId, 'request_id': grantId},
@@ -494,13 +568,22 @@ class RustDeskMcpBackend implements McpBackend {
       if (granted == null) {
         throw McpToolException('Control approval timed out.');
       }
-      if (granted != true) return null;
+      if (granted != true) {
+        _consents.forget(peerId);
+        return null;
+      }
+      agreedTo =
+          McpQuestion(peerId, watchOnly: terms?.watchOnly ?? false);
     }
     final refusal =
         mcpRefusal((await _find(sessionId))['state'] as String?);
     checkCurrent();
     if (refusal != null) throw McpToolException(refusal);
-    final input = McpInputState(grantId);
+    final input = McpInputState(grantId,
+        peerId: peerId,
+        opened: opened,
+        mayWatch: agreedTo != null,
+        mayControl: agreedTo?.watchOnly == false);
     if (!bind.sessionTrySetAgentControl(
         sessionId: UuidValue(sessionId),
         connectionId: connectionId,
@@ -852,6 +935,10 @@ class RustDeskMcpBackend implements McpBackend {
     final connectionId = _connectionId(sessionId);
     await _find(sessionId);
     _checkGrant(sessionId, input);
+    if (!input.opened && !_controls(sessionId, input)) {
+      throw McpToolException('The user opened this session and works in it. '
+          'Call release_control when you need not watch it any more.');
+    }
     _controlRequests.remove(connectionId);
     late Future<dynamic> closing;
     await input.release(() async {

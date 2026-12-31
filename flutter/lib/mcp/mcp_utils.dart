@@ -1,4 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:uuid/uuid.dart';
+
+import 'mcp_consent.dart';
 
 /// Whether the MCP server may reach this window: it was on when the window
 /// opened, or it has called the window since and has not stopped. Otherwise
@@ -23,6 +27,26 @@ const String mcpNotAllowedMessage =
     'to can allow that, on the web page of the device, and this client has to '
     'be signed in with that account. The session stays open for the user. '
     'Once it is allowed, the device has to be connected again.';
+
+const String mcpWatchOnlyMessage =
+    'You may only watch this session: take screenshots, but use neither mouse '
+    'nor keyboard. The human goes on working in it. Only the owner of the '
+    'device can allow more, on the web page of the device.';
+
+const String mcpAskUserMessage =
+    'The user has to agree to this connection first. Call connect again to get '
+    'its session_id, then request_control, and wait for the answer.';
+
+/// What an agent may do in this session, null before the session has begun.
+McpTerms? mcpSessionTerms(UuidValue sessionId) =>
+    McpTerms.parse(bind.sessionGetCommonSync(
+        sessionId: sessionId, key: 'agent-terms', param: ''));
+
+/// The grant of an agent that only watches this session, empty if none does.
+String mcpWatchGrant(UuidValue sessionId) =>
+    bind.sessionGetCommonSync(
+        sessionId: sessionId, key: 'agent-watch-grant', param: '') ??
+    '';
 
 /// Why agents may not use a session in this state.
 String? mcpRefusal(String? state) => switch (state) {

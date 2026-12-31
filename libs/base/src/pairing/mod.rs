@@ -8,7 +8,7 @@ mod guest;
 mod state;
 
 pub use document::ServerKeys;
-pub use grant::{Grant, Rights, Via};
+pub use grant::{AgentTerms, Grant, Rights, Via};
 pub use guest::GuestAccess;
 pub use state::{Auth, Ending, Owner, State, Status};
 

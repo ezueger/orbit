@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'mcp_consent.dart';
 import 'mcp_dispatcher.dart';
 
 class McpOperationQueue {
@@ -20,9 +21,25 @@ class McpOperationQueue {
 
 /// Serializes a session's input and drains it before releasing held input.
 class McpInputState {
-  McpInputState(this.grantId);
+  McpInputState(this.grantId,
+      {this.peerId = '',
+      this.opened = false,
+      this.mayWatch = false,
+      this.mayControl = false});
 
   final String grantId;
+  final String peerId;
+
+  /// The agent opened the connection, and the user has not taken it over since.
+  bool opened;
+
+  /// What the user said yes to for this connection.
+  final bool mayWatch;
+  final bool mayControl;
+
+  /// The terms of the session that this grant has been checked against.
+  McpTerms? checked;
+
   bool get active => _release == null;
   final _queue = McpOperationQueue();
   Future<void>? _release;

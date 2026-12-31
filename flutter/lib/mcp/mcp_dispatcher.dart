@@ -36,7 +36,7 @@ abstract class McpBackend {
   Future<Map<String, dynamic>> connect(String peerId);
 
   /// Lists the open sessions the agent opened or was given control of, with
-  /// their `mode`: `agent` or `human`. The user's other sessions stay private.
+  /// their `mode`: `agent`, `view` or `human`. The user's other sessions stay private.
   Future<List<Map<String, dynamic>>> listAgentSessions();
 
   Future<String> requestControl(String sessionId);
@@ -157,7 +157,11 @@ const _sessionSchema = {
     'session_id': {'type': 'string'},
     'mode': {
       'type': 'string',
-      'enum': ['agent', 'human'],
+      'enum': ['agent', 'view', 'human'],
+    },
+    'watch_only': {
+      'type': 'boolean',
+      'description': 'The owner of the device lets agents watch, not control.',
     },
     'ready': {'type': 'boolean'},
     'is_wayland': {'type': 'boolean'},
@@ -210,11 +214,28 @@ const _sessionSchema = {
 
 class McpDispatcher {
   final McpBackend backend;
+
+  /// What the user knows this program as.
+  final String appName;
   late final Map<String, _Tool> _tools;
 
-  McpDispatcher(this.backend) {
+  McpDispatcher(this.backend, {this.appName = 'RustDesk'}) {
     _tools = {for (final t in _buildTools()) t.name: t};
   }
+
+  String _named(String text) => text.replaceAll('RustDesk', appName);
+
+  /// Names the program in [value], with [only] just under these keys: the rest is data.
+  dynamic _namedIn(dynamic value, {Set<String>? only}) => switch (value) {
+        String _ => only == null ? _named(value) : value,
+        List _ => value.map((e) => _namedIn(e, only: only)).toList(),
+        Map _ => <String, dynamic>{
+            for (final MapEntry(:key as String, :value) in value.entries)
+              key: _namedIn(value,
+                  only: only?.contains(key) == true ? null : only)
+          },
+        _ => value,
+      };
 
   List<_Tool> _buildTools() {
     Map<String, dynamic> text(String value) => {
@@ -224,12 +245,16 @@ class McpDispatcher {
         };
     // Structured results also go out as text for clients that ignore
     // `structuredContent`.
-    Map<String, dynamic> structured(Map<String, dynamic> value) => {
-          'content': [
-            {'type': 'text', 'text': jsonEncode(value)}
-          ],
-          'structuredContent': value,
-        };
+    Map<String, dynamic> structured(Map<String, dynamic> value) {
+      final named = _namedIn(value, only: const {'message', 'next_step'});
+      return {
+        'content': [
+          {'type': 'text', 'text': jsonEncode(named)}
+        ],
+        'structuredContent': named,
+      };
+    }
+
     String sid(Map<String, dynamic> a) => _requireString(a, 'session_id');
     Future<Map<String, dynamic>> input(
         Map<String, dynamic> a, Future<void> Function() send) async {
@@ -259,9 +284,11 @@ class McpDispatcher {
       _Tool(
         'connect',
         'Open a remote desktop session to a peer. The user approves the '
-            'new connection and its initial agent control. Returns a '
+            'new connection and its initial agent control, unless the owner '
+            'of the device has set that no question is needed. Returns a '
             '`session_id` for the other tools. A new session starts under '
-            'agent control. If the peer is already open, that session is '
+            'agent control, or in mode `view` if the owner lets agents only '
+            'watch the device. If the peer is already open, that session is '
             'returned unchanged. Waits up to about 25 seconds: returns once '
             'the session is ready, fails with the reason if the connection '
             'fails, or returns early with a `state` such as `needs_password` '
@@ -288,7 +315,9 @@ class McpDispatcher {
             'given control of, with their mode. Other sessions of the user are '
             'not listed. '
             '`agent` means MCP agents have control and the human is '
-            'blocked. `human` means the human is in control: you cannot use it '
+            'blocked. `view` means you may take screenshots, while mouse and '
+            'keyboard stay with the human. '
+            '`human` means the human is in control: you cannot use it '
             'until request_control is granted. `state` is `connecting`, '
             '`ready`, `needs_password`, `wrong_password`, `needs_2fa`, '
             '`waiting_for_remote_accept`, `unverified`, `not_allowed` or '
@@ -329,8 +358,11 @@ class McpDispatcher {
       ),
       _Tool(
         'request_control',
-        'Ask for exclusive control of a session that is under human control. '
-            'The user must approve. Waits up '
+        'Ask for exclusive control of a session that is under human control, '
+            'or to watch it if the owner of the device allows no more. '
+            'The user must approve, except that you may take up a connection '
+            'you opened and released yourself if the owner has set that. '
+            'Waits up '
             'to about 25 seconds for the answer; if the user has not answered '
             'by then, says so, and calling request_control again keeps '
             'waiting for the same request. The human can take control back '
@@ -357,7 +389,7 @@ class McpDispatcher {
             'Mouse coordinates always use original remote display pixels: '
             'multiply image coordinates by coordinate_scale_x/y from the '
             'result before clicking. Scaling reduces returned image bytes, '
-            'not the peer capture time. Needs agent control. Take one before '
+            'not the peer capture time. Needs mode `agent` or `view`. Take one before '
             'clicking and another afterwards to check the result, or pass '
             '`screenshot_after_ms` to an input tool.',
         {
@@ -726,7 +758,8 @@ class McpDispatcher {
       ),
       _Tool(
         'disconnect',
-        'Close a remote desktop session. Needs agent control.',
+        'Close a remote desktop session. Needs agent control, or mode `view` '
+            'in a session that you opened.',
         {'session_id': _sessionIdProp},
         ['session_id'],
         _input,
@@ -825,19 +858,22 @@ class McpDispatcher {
           'capabilities': {
             'tools': {'listChanged': false},
           },
-          'serverInfo': {'name': 'rustdesk', 'version': '1.0.0'},
-          'instructions':
+          'serverInfo': {'name': appName, 'version': '1.0.0'},
+          'instructions': _named(
               'Controls remote computers through RustDesk together with a human. '
-                  'Call `connect`, then `screenshot` to see the screen before '
-                  'using mouse or keyboard tools. If a write is refused because '
-                  'the human is in control, call `request_control`; call '
-                  '`release_control` when you are done. Input tools accept '
-                  '`screenshot_after_ms` to return a screenshot of the result.',
+              'Call `connect`, then `screenshot` to see the screen before '
+              'using mouse or keyboard tools. In mode `view` you may only '
+              'watch. If a write is refused because '
+              'the human is in control, call `request_control`; call '
+              '`release_control` when you are done. Input tools accept '
+              '`screenshot_after_ms` to return a screenshot of the result.'),
         };
       case 'ping':
         return {};
       case 'tools/list':
-        return {'tools': _tools.values.map((t) => t.toJson()).toList()};
+        return {
+          'tools': _tools.values.map((t) => _namedIn(t.toJson())).toList()
+        };
       case 'tools/call':
         final name = params['name'];
         final tool = name is String ? _tools[name] : null;
@@ -852,7 +888,7 @@ class McpDispatcher {
         } on McpToolException catch (e) {
           return {
             'content': [
-              {'type': 'text', 'text': e.message}
+              {'type': 'text', 'text': _named(e.message)}
             ],
             'isError': true,
           };

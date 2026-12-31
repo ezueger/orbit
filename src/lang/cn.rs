@@ -918,5 +918,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Take over", "接管"),
         ("mcp-server-tip", "允许 Claude 等 MCP 客户端通过 RustDesk 控制远程电脑。客户端以 --mcp 参数启动 RustDesk，不开放网络端口；每次连接和控制请求都需要你的批准。"),
         ("An MCP client wants to connect to {} and take initial control. Your input is blocked until you take over. Allow?", "MCP 客户端想要连接到 {} 并获得初始控制权。在您接管前，您的输入将被阻止。是否允许？"),
+        ("An MCP client wants to connect to {} and watch the screen. You can go on working. Allow?", ""),
+        ("You will not be asked again for this device until {}.", ""),
+        ("An AI agent asks to watch the screen of {}. You can go on working.", ""),
+        ("AI agent is watching", ""),
     ].iter().cloned().collect();
 }

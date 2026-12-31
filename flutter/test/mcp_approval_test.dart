@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
 import 'package:flutter_hbb/mcp/mcp_backend.dart';
+import 'package:flutter_hbb/mcp/mcp_consent.dart';
 import 'package:flutter_hbb/mcp/mcp_dispatcher.dart';
 import 'package:flutter_hbb/mcp/mcp_manager.dart';
 import 'package:flutter_hbb/mcp/mcp_remote_window.dart';
@@ -77,7 +78,15 @@ class _Binding extends Fake implements RustdeskImpl {
           required String key,
           required String param,
           dynamic hint}) =>
-      '${key == 'is-refused-to-agents' && refusedToAgents}';
+      switch (key) {
+        'agent-terms' =>
+          refusedToAgents ? '{"view":false,"control":false,"consent":0}' : '',
+        'agent-watch-grant' => '',
+        _ => 'false',
+      };
+
+  @override
+  String mainGetCommonSync({required String key, dynamic hint}) => 'false';
 
   final replies = <(int, String)>[];
 
@@ -104,7 +113,7 @@ class _Session extends Fake implements FFI {
 }
 
 class _Backend extends RustDeskMcpBackend {
-  _Backend(Future<bool?> Function(String) approveConnect)
+  _Backend(Future<bool?> Function(McpQuestion) approveConnect)
       : super(approveConnect: approveConnect);
 
   int listings = 0;

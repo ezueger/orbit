@@ -7678,6 +7678,10 @@ mod raii {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             clear_relative_mouse_active(self.0);
             AUTHED_CONNS.lock().unwrap().retain(|c| c.conn_id != self.0);
+            // The peer may have seen the one-time password on the screen it was looking at.
+            if self.1 == AuthConnType::Remote {
+                password::update_temporary_password();
+            }
             let remote_count = AUTHED_CONNS
                 .lock()
                 .unwrap()
@@ -8618,6 +8622,26 @@ mod test {
             Connection::scoped_login_option(AuthConnType::FileTransfer, &option);
         assert!(scoped.is_none());
         assert_eq!(violation, Some("login.option"));
+    }
+
+    #[test]
+    fn the_one_time_password_a_peer_saw_ends_with_its_session() {
+        let key = SessionKey {
+            peer_id: "peer".to_owned(),
+            name: "".to_owned(),
+            session_id: 4711,
+        };
+        let session = super::raii::AuthedConnID::new(
+            -4711,
+            AuthConnType::Remote,
+            key,
+            mpsc::unbounded_channel().0,
+            LoginRequest::default(),
+        );
+        let shown = password::temporary_password();
+        assert!(!shown.is_empty());
+        drop(session);
+        assert_ne!(password::temporary_password(), shown);
     }
 
     #[test]

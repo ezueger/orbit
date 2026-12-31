@@ -53,6 +53,18 @@ fn bits(permission: Permission, value: u64) -> u64 {
     value << (permission.value() * 2)
 }
 
+/// What the side that controls may let an AI agent do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentTerms {
+    /// It may see the screen.
+    pub view: bool,
+    /// It may see the screen and use mouse and keyboard.
+    pub control: bool,
+    /// How long one yes of the user counts, in seconds. 0 for one connection only, less than 0 if
+    /// none is needed.
+    pub consent: i32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Grant {
     /// Who connects, for display.
@@ -61,8 +73,7 @@ pub struct Grant {
     /// What the server calls this grant in its own log.
     pub reference: String,
     pub rights: Rights,
-    /// Whether the side that controls may let an AI agent do it.
-    pub agent_control: bool,
+    pub agent: AgentTerms,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +88,10 @@ struct Payload {
     rights: Vec<String>,
     #[serde(default)]
     agent_control: bool,
+    #[serde(default)]
+    agent_view: bool,
+    #[serde(default)]
+    agent_consent: i32,
 }
 
 impl Grant {
@@ -101,7 +116,11 @@ impl Grant {
             via: payload.via,
             reference: payload.reference,
             rights: Rights::parse(&payload.rights),
-            agent_control: payload.agent_control,
+            agent: AgentTerms {
+                view: payload.agent_view || payload.agent_control,
+                control: payload.agent_control,
+                consent: payload.agent_consent,
+            },
         })
     }
 }
@@ -148,10 +167,23 @@ mod tests {
         let grant = open(&payload()).unwrap();
         assert_eq!((grant.name.as_str(), grant.via), ("Jane", Via::Team));
         assert_eq!(grant.reference, "01-a");
-        assert!(!grant.agent_control);
-        let mut for_agents = payload();
-        for_agents["agent_control"] = json!(true);
-        assert!(open(&for_agents).unwrap().agent_control);
+        assert_eq!(grant.agent, AgentTerms::default());
+        for (members, view, control, consent) in [
+            (json!({"agent_control": true}), true, true, 0),
+            (json!({"agent_view": true}), true, false, 0),
+            (json!({"agent_view": true, "agent_consent": -1}), true, false, -1),
+            (json!({"agent_control": true, "agent_view": true, "agent_consent": 60}), true, true, 60),
+        ] {
+            let mut for_agents = payload();
+            for_agents
+                .as_object_mut()
+                .unwrap()
+                .extend(members.as_object().unwrap().clone());
+            assert_eq!(
+                open(&for_agents).unwrap().agent,
+                AgentTerms { view, control, consent }
+            );
+        }
         for (member, value) in [
             ("id", json!("987654321")),
             ("id", json!("")),

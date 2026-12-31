@@ -161,9 +161,18 @@ void runMainApp(bool startService) async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.
-    final handledByUniLinks = await initUniLinks();
+    final startedForMcp = kBootArgs.contains(kArgMcpWindow);
+    final handledByUniLinks = !startedForMcp && await initUniLinks();
     debugPrint("handled by uni links: $handledByUniLinks");
-    if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
+    if (startedForMcp) {
+      windowManager.hide();
+      // Another window was faster, or the server has been turned off since.
+      if (!await McpServerManager.instance.serves()) {
+        await windowManager.setPreventClose(false);
+        await windowManager.close();
+        return;
+      }
+    } else if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
       windowManager.hide();
     } else {
       windowManager.show();

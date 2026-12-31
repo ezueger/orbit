@@ -100,6 +100,11 @@ pub fn core_main() -> Option<CoreMainAction> {
             } else if arg == "--no-server" {
                 no_server = true;
             } else {
+                // An ordinary start, except that the window does not show up by itself.
+                #[cfg(feature = "flutter")]
+                if arg == crate::mcp_stdio::WINDOW_ARG {
+                    continue;
+                }
                 args.push(arg);
             }
         }

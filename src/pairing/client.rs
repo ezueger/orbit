@@ -9,7 +9,7 @@ use crate::{
 };
 use base::{
     message_proto::{self, Hash, LoginResponse, Message, Misc, Pairing},
-    pairing::{self, display_name, Auth, Grant},
+    pairing::{self, display_name, AgentTerms, Auth, Grant},
 };
 use hbb_common::{
     anyhow::{self, anyhow},
@@ -54,8 +54,8 @@ pub struct Peer {
     pub grant: String,
     /// What the API server calls it.
     pub name: String,
-    /// The last grant lets an AI agent control the device.
-    agent_control: bool,
+    /// What the last grant lets an AI agent do.
+    agent: AgentTerms,
     /// The key the user went on with although the API server knows the device with another one.
     accepted_key: Option<Vec<u8>>,
     /// When the API server did not answer.
@@ -86,15 +86,27 @@ impl Peer {
         self.auth == auth.as_str()
     }
 
-    /// Whether an AI agent may use this session: only if the API server has signed that, and the
+    /// What an AI agent may do in this session: only what the API server has signed, and only if the
     /// device has let the user in with that very grant. A build without pairing leaves it to the
-    /// user alone.
-    pub fn may_be_used_by_agent(&self) -> bool {
-        !super::enabled() || self.is_granted_to_agent()
+    /// user alone, who is asked before every connection.
+    pub fn agent_terms(&self) -> AgentTerms {
+        if super::enabled() {
+            self.granted_agent_terms()
+        } else {
+            AgentTerms {
+                view: true,
+                control: true,
+                consent: 0,
+            }
+        }
     }
 
-    fn is_granted_to_agent(&self) -> bool {
-        self.agent_control && self.has_auth(Auth::Grant)
+    fn granted_agent_terms(&self) -> AgentTerms {
+        if self.has_auth(Auth::Grant) {
+            self.agent
+        } else {
+            AgentTerms::default()
+        }
     }
 
     /// Such a session cannot switch sides, and the device would say so too late.
@@ -135,9 +147,9 @@ impl Device {
         crate::encode64(&self.signed_id_pk)
     }
 
-    /// Whether this grant lets an AI agent control the device. It is checked as the device checks
-    /// it: an answer that is not signed must not be enough.
-    fn is_open_to_agents(&self, keys: &pairing::ServerKeys, grant: &str, nonce: &[u8]) -> bool {
+    /// What this grant lets an AI agent do. It is checked as the device checks it: an answer that
+    /// is not signed must not be enough.
+    fn agent_terms(&self, keys: &pairing::ServerKeys, grant: &str, nonce: &[u8]) -> AgentTerms {
         let device = pairing::Device {
             id: &self.id,
             pk: &self.pk,
@@ -146,7 +158,8 @@ impl Device {
             .try_into()
             .ok()
             .and_then(|nonce| Grant::open(keys, grant, device, nonce).ok())
-            .map_or(false, |grant| grant.agent_control)
+            .map(|grant| grant.agent)
+            .unwrap_or_default()
     }
 }
 
@@ -289,7 +302,7 @@ pub async fn request_access(
     let (device, accept_new_key) = {
         let mut login = login.write().unwrap();
         login.pairing.grant.clear();
-        login.pairing.agent_control = false;
+        login.pairing.agent = AgentTerms::default();
         if hash.grant_nonce.is_empty() || !super::enabled() || !user_api::is_signed_in() {
             return Access::Denied;
         }
@@ -317,10 +330,9 @@ pub async fn request_access(
     login.write().unwrap().pairing.failed = failed.then(Instant::now);
     match answer {
         Ok(answer) => {
-            let agent_control =
-                device.is_open_to_agents(&super::keys(), &answer.grant, &hash.grant_nonce);
+            let agent = device.agent_terms(&super::keys(), &answer.grant, &hash.grant_nonce);
             let mut login = login.write().unwrap();
-            login.pairing.agent_control = agent_control;
+            login.pairing.agent = agent;
             login.pairing.grant = answer.grant;
             login.pairing.name = answer.name.unwrap_or_default();
             Access::Granted
@@ -647,7 +659,7 @@ mod tests {
             let signed = format!("grant1.k.{}", encode(payload.to_string(), UrlSafeNoPadding));
             let signature = sign::sign_detached(signed.as_bytes(), sk);
             let grant = format!("{signed}.{}", encode(signature, UrlSafeNoPadding));
-            device.is_open_to_agents(&keys, &grant, nonce)
+            device.agent_terms(&keys, &grant, nonce).control
         };
         assert!(is_open(&payload, &sk, &nonce));
         assert!(!is_open(&payload, &sign::gen_keypair().1, &nonce));
@@ -670,21 +682,25 @@ mod tests {
 
     #[test]
     fn an_agent_needs_a_session_that_began_with_the_grant() {
-        let peer = |agent_control, auth: &str| {
+        let terms = AgentTerms {
+            view: true,
+            control: false,
+            consent: -1,
+        };
+        let peer = |auth: &str| {
             let mut peer = Peer {
-                agent_control,
+                agent: terms,
                 ..Default::default()
             };
             peer.login_answered(&LoginResponse {
                 session_auth: auth.to_owned(),
                 ..Default::default()
             });
-            peer.is_granted_to_agent()
+            peer.granted_agent_terms()
         };
-        assert!(peer(true, "grant"));
-        assert!(!peer(false, "grant"));
+        assert_eq!(peer("grant"), terms);
         for auth in ["permanent_password", "one_time_password", "approval", ""] {
-            assert!(!peer(true, auth), "{}", auth);
+            assert_eq!(peer(auth), AgentTerms::default(), "{}", auth);
         }
     }
 }

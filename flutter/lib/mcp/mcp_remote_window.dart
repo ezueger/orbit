@@ -66,7 +66,8 @@ Future<dynamic> handleMcpWindowCall(
       final grantId = args['grant_id'];
       if (grantId is! String ||
           grantId.isEmpty ||
-          entry.value.ffiModel.agentControlGrant != grantId) {
+          (entry.value.ffiModel.agentControlGrant != grantId &&
+              entry.value.ffiModel.agentWatchGrant != grantId)) {
         return false;
       }
       if (allowAskForNoteAtEndOfConnection(entry.value, true)) {
@@ -94,13 +95,10 @@ Map<String, dynamic> _describe(String peerId, FFI ffi) {
   // Unknown until the connection is up. Agents only use connections whose
   // peer identity was verified.
   // The other reason is known once the session has begun.
+  final terms = mcpSessionTerms(ffi.sessionId);
   final refused = ffi.ffiModel.secure == false
       ? 'unverified'
-      : bind.sessionGetCommonSync(
-                  sessionId: ffi.sessionId,
-                  key: 'is-refused-to-agents',
-                  param: '') ==
-              'true'
+      : terms?.view == false
           ? 'not_allowed'
           : null;
   final ready = pending == null &&
@@ -118,7 +116,12 @@ Map<String, dynamic> _describe(String peerId, FFI ffi) {
   return {
     'peer_id': peerId,
     'session_id': ffi.sessionId.toString(),
-    'mode': ffi.ffiModel.agentControl ? 'agent' : 'human',
+    'mode': ffi.ffiModel.agentControl
+        ? 'agent'
+        : ffi.ffiModel.agentWatchGrant.isNotEmpty
+            ? 'view'
+            : 'human',
+    if (refused == null && terms != null) 'watch_only': terms.watchOnly,
     'ready': ready,
     'is_wayland': pi.isWayland,
     'state':
@@ -159,6 +162,7 @@ Future<bool?> _askAgentControl(String peerId, FFI ffi, String requestId) async {
   final window = WindowController.fromWindowId(kWindowId!);
   final tag = 'mcp-agent-control-$requestId';
   final shown = Stopwatch()..start();
+  final watchOnly = mcpSessionTerms(ffi.sessionId)?.watchOnly ?? false;
   // Register before yielding so cancellation can find the dialog even while
   // showing or focusing the window is still in progress.
   final answer = ffi.dialogManager
@@ -170,8 +174,9 @@ Future<bool?> _askAgentControl(String peerId, FFI ffi, String requestId) async {
                       child: Text(translate('Agent control request'))
                           .paddingOnly(left: 10)),
                 ]),
-                content: Text(translate(
-                    'An AI agent asks to take exclusive control of {$peerId}. Your input is blocked until you take over again.')),
+                content: Text(translate(watchOnly
+                    ? 'An AI agent asks to watch the screen of {$peerId}. You can go on working.'
+                    : 'An AI agent asks to take exclusive control of {$peerId}. Your input is blocked until you take over again.')),
                 actions: [
                   dialogButton('Cancel',
                       icon: const Icon(Icons.close_rounded),
@@ -207,13 +212,14 @@ Future<bool?> _askAgentControl(String peerId, FFI ffi, String requestId) async {
   }
 }
 
-Future<void> _takeOver(FFI ffi) async {
+/// Takes the session back, or ends that an agent watches it.
+Future<void> _takeOver(FFI ffi, String grantId) async {
   try {
     // Keep human input gated until the agent's last release has been sent.
     await DesktopMultiWindow.invokeMethod(
         kMainWindowId, kWindowEventMcpControlTakenOver, {
       'session_id': ffi.sessionId.toString(),
-      'grant_id': ffi.ffiModel.agentControlGrant,
+      'grant_id': grantId,
     });
     ffi.ffiModel.refreshAgentControl();
   } catch (e) {
@@ -221,7 +227,7 @@ Future<void> _takeOver(FFI ffi) async {
   }
 }
 
-/// Shown over a remote session while an agent has exclusive control.
+/// Shown over a remote session while an agent has exclusive control or watches it.
 class AgentControlBanner extends StatelessWidget {
   final FFI ffi;
   const AgentControlBanner({Key? key, required this.ffi}) : super(key: key);
@@ -231,7 +237,11 @@ class AgentControlBanner extends StatelessWidget {
     return ListenableBuilder(
       listenable: ffi.ffiModel,
       builder: (context, _) {
-        if (!ffi.ffiModel.agentControl) return const SizedBox.shrink();
+        final controls = ffi.ffiModel.agentControl;
+        final grantId = controls
+            ? ffi.ffiModel.agentControlGrant
+            : ffi.ffiModel.agentWatchGrant;
+        if (grantId.isEmpty) return const SizedBox.shrink();
         return Positioned(
           top: 10,
           left: 0,
@@ -244,9 +254,16 @@ class AgentControlBanner extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.smart_toy_outlined,
-                      color: Colors.white, size: 18),
-                  Text(translate('AI agent is in control'),
+                  Icon(
+                      controls
+                          ? Icons.smart_toy_outlined
+                          : Icons.visibility_outlined,
+                      color: Colors.white,
+                      size: 18),
+                  Text(
+                          translate(controls
+                              ? 'AI agent is in control'
+                              : 'AI agent is watching'),
                           style: const TextStyle(color: Colors.white))
                       .paddingOnly(left: 8, right: 12),
                   TextButton(
@@ -257,8 +274,8 @@ class AgentControlBanner extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),
                     ),
-                    onPressed: () => _takeOver(ffi),
-                    child: Text(translate('Take over')),
+                    onPressed: () => _takeOver(ffi, grantId),
+                    child: Text(translate(controls ? 'Take over' : 'Stop')),
                   ),
                 ]),
               ),

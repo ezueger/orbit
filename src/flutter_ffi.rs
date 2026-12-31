@@ -3116,6 +3116,9 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
         };
         return SyncReturn(response.to_string());
     }
+    if key == "has-pairing-keys" {
+        return SyncReturn(crate::pairing::enabled().to_string());
+    }
     // Metadata verification performs blocking network requests. Keep this key on
     // the asynchronous FFI path to avoid blocking the calling Flutter isolate.
     if key.starts_with("verified-download-url-") {
@@ -3332,8 +3335,19 @@ pub fn session_get_common(
 ) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        if key == "is-refused-to-agents" {
-            return Some(s.ui_handler.mcp.is_refused_to_agents().to_string());
+        if key == "agent-terms" {
+            // Nothing before the session has begun.
+            let terms = s.ui_handler.mcp.agent_terms();
+            return Some(terms.map_or_else(String::new, |terms| {
+                serde_json::json!({
+                    "view": terms.view,
+                    "control": terms.control,
+                    "consent": terms.consent,
+                })
+                .to_string()
+            }));
+        } else if key == "agent-watch-grant" {
+            return Some(s.ui_handler.mcp.agent_watch_grant());
         }
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()

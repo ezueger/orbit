@@ -68,6 +68,8 @@ without grants for a minute.
 | `ref` | id of the entry in the log of the server |
 | `rights` | names of `ControlPermissions` in lower case with underscores. An upper limit: what is missing is denied, the rest follows the settings of the device |
 | `agent_control` | whether an AI agent may control the device in this session (see "AI agents"). Missing means no |
+| `agent_view` | whether an AI agent may see the screen. `agent_control` includes it. Missing means no |
+| `agent_consent` | for how many seconds one yes of the user counts for an agent: `0` or missing for one connection, `-1` if the user need not be asked |
 
 The number ends with its first use, with the connection and after two minutes. No clock is needed.
 
@@ -77,10 +79,23 @@ click stay in force. A trusted device does not replace the two-factor code here.
 ### AI agents
 
 An MCP client on the computer of the user can control a device through this client, if the user has switched the MCP
-server on and agrees to every connection. In a build with `pairing-keys` the API server has a say, too: an agent gets
-neither the screen nor the input of a session unless its grant has `agent_control` and the device has let the user in with
-that very grant. A session that began with a password or by a click is not enough, and neither is an unsigned answer: the
-client checks the grant as the device does.
+server on and agrees to the connection. In a build with `pairing-keys` the API server has a say, too: an agent gets
+the input of a session only if its grant has `agent_control`, the screen only if it has `agent_view` or `agent_control`,
+and either only if the device has let the user in with that very grant. A session that began with a password or by a click
+is not enough, and neither is an unsigned answer: the client checks the grant as the device does.
+
+With `agent_view` alone the agent watches: it gets screenshots, and mouse and keyboard stay with the user.
+
+`agent_consent` says how often the user is asked before an agent opens the device:
+
+- A yes that counts longer than one connection is for this device and for what was asked, watching or control. It is kept
+  in memory only, ends with the client, and never counts for more than 24 hours.
+- The user is always asked if they opened the session themselves, or have taken it back from the agent. Taking it back also
+  ends a yes that still counted.
+- To ask the right question before there is a session, the client reads the same three members, unsigned, from `agent` in
+  the answer of `/api/orbit/device`. Without them it asks for control of one connection. What counts is the grant: if it
+  gives less than the user agreed to, the agent gets less, and if it wants a question that nobody was asked, the agent
+  loses the session until the user agrees.
 
 For which devices and accounts that is, is up to the server. The client says so each time a session begins, so a change
 counts from the next connection on, and a reconnect asks again. A session that is not open to agents stays open for the
@@ -188,6 +203,7 @@ The menu of a device in the lists ends with its properties. A client that is sig
 - `team` is the team the owner shares the device with or, for the owner, could share it with. `null` without one.
 - With `may_change` the name and the sharing can be changed: `POST /api/orbit/device/change` with `{"id", "name",
   "share_with_team"}`, only what has changed. The answer is the same as above.
+- `agent` says what an AI agent may do with the device, unsigned (see "AI agents").
 - `manage_url` is the page of the server for this device, for all that the client cannot do. It is opened in the
   browser, and only with `https`.
 - A refusal has a `message`. If the server does not know the device or the request, the client shows what stands in

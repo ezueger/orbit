@@ -6,6 +6,7 @@ use crate::ipc::{self, Connection, ConnectionTmpl};
 use hbb_common::{
     bail,
     bytes::{Bytes, BytesMut},
+    config::{is_incoming_only, option2bool, LocalConfig},
     futures::{SinkExt, StreamExt},
     log, throttled_log,
     tokio::{
@@ -26,17 +27,49 @@ use std::{
         Mutex,
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+/// The window that `rustdesk --mcp` starts. It answers MCP requests and stays hidden until the user
+/// opens it or is asked something.
+pub const WINDOW_ARG: &str = "--mcp-window";
 
 const CONNECT_TIMEOUT_MS: u64 = 1_000;
 const LOG_INTERVAL: Duration = Duration::from_secs(5);
 // JSON-RPC implementation-defined server error.
 const SERVER_ERROR: i32 = -32000;
-const UNAVAILABLE: &str = "RustDesk is not running, or its MCP server is turned off. Start \
-    RustDesk, turn on \"Enable MCP server\" in Settings > General, then retry.";
-const CLOSED: &str = "RustDesk closed the MCP connection before answering. The call may \
-    have run: check the session before you retry it.";
+/// `kOptionEnableMcpServer` in flutter/lib/consts.dart.
+const OPTION_ENABLED: &str = "allow-mcp-server";
+/// How long a window that was just started may take to answer.
+const START_TIMEOUT: Duration = Duration::from_secs(20);
+/// No further window is started this long after one that did not answer.
+const START_PAUSE: Duration = Duration::from_secs(60);
+
+fn unavailable() -> String {
+    let app = crate::get_app_name();
+    if is_turned_on() {
+        format!("{app} did not answer. Ask the user to open {app}, then retry.")
+    } else {
+        format!(
+            "The MCP server of {app} is turned off. Ask the user to open {app} and turn on \
+            \"Enable MCP server\" in Settings > General, then retry."
+        )
+    }
+}
+
+fn closed() -> String {
+    format!(
+        "{} closed the MCP connection before answering. The call may have run: check the session \
+        before you retry it.",
+        crate::get_app_name()
+    )
+}
+
+/// Read again each time: the user may turn it on while `rustdesk --mcp` runs.
+fn is_turned_on() -> bool {
+    option2bool(OPTION_ENABLED, &LocalConfig::get_option_from_file(OPTION_ENABLED))
+        && !is_incoming_only()
+}
 
 lazy_static::lazy_static! {
     static ref LISTENER: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>> = Default::default();
@@ -163,20 +196,78 @@ fn forward(client: i32, bytes: &[u8]) {
     {
         throttled_log!(LOG_INTERVAL, warn, "No main window takes MCP requests");
         for id in request_ids(bytes) {
-            reply(client, error_reply(id, UNAVAILABLE));
+            reply(client, error_reply(id, &unavailable()));
         }
     }
 }
 
+type Client = ConnectionTmpl<ConnectionClient>;
+
+async fn connect() -> ResultType<Client> {
+    ipc::connect_mcp(CONNECT_TIMEOUT_MS, &postfix()).await
+}
+
+/// Starts a hidden window if none runs, and waits until it answers. Whether an agent may do
+/// anything is decided there, as always.
+async fn connect_or_start(failed: &mut Option<Instant>) -> Option<Client> {
+    let err = match connect().await {
+        Ok(conn) => return Some(conn),
+        Err(err) => err,
+    };
+    if !is_turned_on() || failed.is_some_and(|at| at.elapsed() < START_PAUSE) {
+        throttled_log!(LOG_INTERVAL, warn, "Failed to reach RustDesk: {err}");
+        return None;
+    }
+    log::info!("Starting a window, none answers: {err}");
+    if let Err(err) = start_window() {
+        log::error!("Failed to start a window: {err}");
+    } else {
+        let started = Instant::now();
+        while started.elapsed() < START_TIMEOUT {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if let Ok(conn) = connect().await {
+                *failed = None;
+                return Some(conn);
+            }
+        }
+        log::error!("The window that was started does not answer");
+    }
+    *failed = Some(Instant::now());
+    None
+}
+
+/// The window must not get hold of stdin and stdout: the MCP client would wait for it to close them.
+fn start_window() -> ResultType<()> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe()?;
+        if !crate::platform::windows::run_background(&exe.to_string_lossy(), WINDOW_ARG)? {
+            bail!("ShellExecuteW refused it");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        use std::process::{Command, Stdio};
+        Command::new(std::env::current_exe()?)
+            .arg(WINDOW_ARG)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+    }
+    Ok(())
+}
+
 /// `rustdesk --mcp`: relays MCP messages between stdin/stdout and this user's
-/// RustDesk window, and connects again after RustDesk restarts. Requests made
-/// while RustDesk cannot be reached, or left unanswered when it closes the
-/// connection, get an error response.
+/// RustDesk window, starts that window if none runs, and connects again after
+/// RustDesk restarts. Requests made while RustDesk cannot be reached, or left
+/// unanswered when it closes the connection, get an error response.
 #[tokio::main(flavor = "current_thread")]
 pub async fn run_stdio() {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
-    let mut conn: Option<ConnectionTmpl<ConnectionClient>> = None;
+    let mut conn: Option<Client> = None;
+    let mut start_failed = None;
     // Requests sent to RustDesk and not yet answered, by their JSON-encoded id.
     let mut pending = HashMap::new();
     loop {
@@ -187,12 +278,7 @@ pub async fn run_stdio() {
                     continue;
                 }
                 if conn.is_none() {
-                    conn = ipc::connect_mcp(CONNECT_TIMEOUT_MS, &postfix())
-                        .await
-                        .map_err(|err| {
-                            throttled_log!(LOG_INTERVAL, warn, "Failed to reach RustDesk: {err}")
-                        })
-                        .ok();
+                    conn = connect_or_start(&mut start_failed).await;
                 }
                 let ids = request_ids(line.as_bytes());
                 let sent = match conn.as_mut() {
@@ -203,9 +289,9 @@ pub async fn run_stdio() {
                     pending.extend(ids.into_iter().map(|id| (id.to_string(), id)));
                 } else {
                     conn = None;
-                    let closed = pending.drain().map(|(_, id)| (id, CLOSED));
-                    for (id, message) in closed.chain(ids.into_iter().map(|id| (id, UNAVAILABLE))) {
-                        if write_line(&mut stdout, error_reply(id, message).as_bytes()).await.is_err() {
+                    let closed = pending.drain().map(|(_, id)| (id, closed()));
+                    for (id, message) in closed.chain(ids.into_iter().map(|id| (id, unavailable()))) {
+                        if write_line(&mut stdout, error_reply(id, &message).as_bytes()).await.is_err() {
                             return;
                         }
                     }
@@ -223,7 +309,7 @@ pub async fn run_stdio() {
                 Err(_) => {
                     conn = None;
                     for (_, id) in pending.drain() {
-                        if write_line(&mut stdout, error_reply(id, CLOSED).as_bytes()).await.is_err() {
+                        if write_line(&mut stdout, error_reply(id, &closed()).as_bytes()).await.is_err() {
                             return;
                         }
                     }
@@ -233,9 +319,7 @@ pub async fn run_stdio() {
     }
 }
 
-async fn next_message(
-    conn: &mut Option<ConnectionTmpl<ConnectionClient>>,
-) -> ResultType<BytesMut> {
+async fn next_message(conn: &mut Option<Client>) -> ResultType<BytesMut> {
     match conn {
         Some(conn) => conn.next_raw().await,
         None => std::future::pending().await,
@@ -308,7 +392,7 @@ mod tests {
             vec![json!("x")]
         );
         assert!(request_ids(b"not json").is_empty());
-        let reply: Value = serde_json::from_str(&error_reply(json!(7), CLOSED)).unwrap();
+        let reply: Value = serde_json::from_str(&error_reply(json!(7), &closed())).unwrap();
         assert_eq!(reply["id"], 7);
         assert_eq!(reply["error"]["code"], SERVER_ERROR);
     }
@@ -342,7 +426,7 @@ mod tests {
         let replies = replies.unwrap();
         for (reply, c) in replies.iter().zip(['x', 'y']) {
             assert_eq!(reply["id"].as_str().and_then(|id| id.chars().next()), Some(c));
-            assert_eq!(reply["error"]["message"], UNAVAILABLE);
+            assert_eq!(reply["error"]["message"], unavailable());
         }
     }
 }

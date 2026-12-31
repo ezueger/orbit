@@ -175,6 +175,10 @@ class FfiModel with ChangeNotifier {
       ? bind.sessionGetAgentControl(sessionId: sessionId)
       : '';
   bool get agentControl => agentControlGrant.isNotEmpty;
+
+  /// An agent that only watches leaves the input to the user.
+  String get agentWatchGrant =>
+      mcpWindowActive.value ? mcpWatchGrant(sessionId) : '';
   bool get showMyCursor => _showMyCursor;
 
   set inputBlocked(v) {

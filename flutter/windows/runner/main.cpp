@@ -144,6 +144,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                     whitelist_param) != command_line_arguments.end();
     }
     if (!allow_multiple_instances) {
+      if (!command_line_arguments.empty() &&
+          command_line_arguments[0] == "--mcp-window") {
+        // Started for an MCP client that did not reach this window yet. It is
+        // not a link, and nothing that should bring the window up.
+        return EXIT_SUCCESS;
+      }
       if (!command_line_arguments.empty()) {
         // The process launched by the browser owns the foreground permission.
         // Transfer it to the existing RustDesk process before dispatching the

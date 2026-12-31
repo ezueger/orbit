@@ -8,9 +8,12 @@ use crate::{
     },
     keyboard::client::legacy_modifiers,
 };
-use base::message_proto::{
-    Clipboard, ClipboardFormat, ControlKey, KeyEvent, KeyboardMode, Message, MouseEvent,
-    ScreenshotResponse,
+use base::{
+    message_proto::{
+        Clipboard, ClipboardFormat, ControlKey, KeyEvent, KeyboardMode, Message, MouseEvent,
+        ScreenshotResponse,
+    },
+    pairing::AgentTerms,
 };
 use std::{
     collections::{HashSet, VecDeque},
@@ -62,9 +65,9 @@ pub struct ConnectionInput {
     /// The current native connection did not verify the peer's identity.
     /// Written and read under `owner`.
     unverified: AtomicBool,
-    /// The current session is not open to agents. Known once it has begun; written and read under
+    /// What an agent may do in the current session. Known once it has begun; written and read under
     /// `owner`, too.
-    refused: AtomicBool,
+    terms: RwLock<Option<AgentTerms>>,
 }
 
 impl ConnectionInput {
@@ -72,9 +75,13 @@ impl ConnectionInput {
         *self.id.get_or_init(SessionID::new_v4)
     }
 
-    /// The user may go on with the session, an agent may not use it.
-    pub fn is_refused_to_agents(&self) -> bool {
-        self.refused.load(Ordering::SeqCst)
+    pub fn agent_terms(&self) -> Option<AgentTerms> {
+        *self.terms.read().unwrap()
+    }
+
+    /// Whether an agent sees this session while the human goes on using it.
+    pub fn agent_watch_grant(&self) -> String {
+        self.owner.read().unwrap().watch_id.clone()
     }
 }
 
@@ -120,6 +127,9 @@ fn send_agent_key(
 #[derive(Default)]
 struct InputOwner {
     grant_id: String,
+    /// The grant of an agent that only sees the session. It never has the input, and the human
+    /// keeps it.
+    watch_id: String,
     human_epoch: u64,
     human_buttons: i32,
     agent_buttons: i32,
@@ -136,6 +146,23 @@ impl InputOwner {
         };
     }
 
+    /// The agent has neither input nor sight any more. The human has the input.
+    fn end_agent(&mut self) {
+        if !self.grant_id.is_empty() {
+            self.reset();
+        }
+        self.watch_id.clear();
+    }
+
+    fn watch(&mut self, grant_id: String) {
+        self.end_agent();
+        self.watch_id = grant_id;
+    }
+
+    fn watches(&self, grant_id: &str) -> bool {
+        !grant_id.is_empty() && self.watch_id == grant_id
+    }
+
     fn accepts(&self, grant_id: Option<&str>) -> bool {
         match grant_id {
             Some(id) => !id.is_empty() && self.grant_id == id,
@@ -148,6 +175,7 @@ impl InputOwner {
             std::mem::take(&mut self.human_buttons),
             self.human_pan.take(),
         );
+        self.watch_id.clear();
         self.grant_id = grant_id;
     }
 
@@ -230,8 +258,9 @@ pub fn try_set_agent_control(
         return false;
     }
     let mut owner = mcp.owner.write().unwrap();
+    let terms = mcp.agent_terms();
     if !grant_id.is_empty()
-        && (mcp.unverified.load(Ordering::SeqCst) || mcp.is_refused_to_agents())
+        && (mcp.unverified.load(Ordering::SeqCst) || terms.is_some_and(|terms| !terms.view))
     {
         return false;
     }
@@ -244,6 +273,10 @@ pub fn try_set_agent_control(
     owner.release_agent(&session);
     if grant_id.is_empty() {
         owner.reset();
+        return true;
+    }
+    if terms.is_some_and(|terms| !terms.control) {
+        owner.watch(grant_id);
         return true;
     }
     // Human keys held through the legacy key API are not part of the forwarded
@@ -297,6 +330,12 @@ pub fn release_input(connection_id: &str, grant_id: &str, revoke: bool) {
         return;
     };
     let mut owner = session.ui_handler.mcp.owner.write().unwrap();
+    if owner.watches(grant_id) {
+        if revoke {
+            owner.watch_id.clear();
+        }
+        return;
+    }
     if !owner.accepts(Some(grant_id)) {
         return;
     }
@@ -313,18 +352,21 @@ pub fn release_input(connection_id: &str, grant_id: &str, revoke: bool) {
 pub fn set_connection_verified(mcp: &ConnectionInput, secure: bool) {
     let mut owner = mcp.owner.write().unwrap();
     mcp.unverified.store(!secure, Ordering::SeqCst);
-    if !secure && !owner.grant_id.is_empty() {
-        owner.reset();
+    if !secure {
+        owner.end_agent();
     }
 }
 
 /// Said each time a session begins, so that a reconnect asks again. An agent may have had control
 /// since before the login, when nothing could reach the peer yet.
-pub fn set_agent_allowed(mcp: &ConnectionInput, allowed: bool) {
+pub fn set_agent_terms(mcp: &ConnectionInput, terms: AgentTerms) {
     let mut owner = mcp.owner.write().unwrap();
-    mcp.refused.store(!allowed, Ordering::SeqCst);
-    if !allowed && !owner.grant_id.is_empty() {
-        owner.reset();
+    *mcp.terms.write().unwrap() = Some(terms);
+    if !terms.view {
+        owner.end_agent();
+    } else if !terms.control && !owner.grant_id.is_empty() {
+        let grant_id = owner.grant_id.clone();
+        owner.watch(grant_id);
     }
 }
 
@@ -753,6 +795,14 @@ mod tests {
             session.clone(),
         );
         (id, session)
+    }
+
+    fn terms(view: bool, control: bool) -> AgentTerms {
+        AgentTerms {
+            view,
+            control,
+            consent: 0,
+        }
     }
 
     fn set_agent_control(session_id: SessionID, grant_id: String) {
@@ -1364,14 +1414,13 @@ mod tests {
         // Granted when the window opened, before the login.
         set_agent_control(id, "grant".into());
         while receiver.try_recv().is_ok() {}
-        session.ui_handler.set_agent_allowed(true);
+        session.ui_handler.set_agent_terms(terms(true, true));
         assert_eq!(agent_control_grant(&id), "grant");
-        assert!(!session.ui_handler.mcp.is_refused_to_agents());
 
         // The next login of a session that reconnects, after the owner has changed his mind.
-        session.ui_handler.set_agent_allowed(false);
+        session.ui_handler.set_agent_terms(terms(false, false));
         assert!(agent_control_grant(&id).is_empty());
-        assert!(session.ui_handler.mcp.is_refused_to_agents());
+        assert!(session.ui_handler.mcp.agent_watch_grant().is_empty());
         assert!(!input_string(id, "grant", "text").is_empty());
         for initial in [false, true] {
             assert!(!try_set_agent_control(
@@ -1386,8 +1435,56 @@ mod tests {
         crate::flutter_ffi::session_input_string(id, "text".into());
         assert!(receiver.try_recv().is_ok());
 
-        session.ui_handler.set_agent_allowed(true);
+        session.ui_handler.set_agent_terms(terms(true, true));
         set_agent_control(id, "again".into());
+        crate::flutter_ffi::session_close(id);
+    }
+
+    #[test]
+    fn an_agent_that_may_only_watch_leaves_the_input_to_the_human() {
+        use crate::ui_session_interface::InvokeUiSession;
+        let (id, session) = session();
+        let mcp = &session.ui_handler.mcp;
+        let connection = mcp.id().to_string();
+        let mut receiver = capture(&session);
+        let human_types = |receiver: &mut UnboundedReceiver<Data>| {
+            crate::flutter_ffi::session_input_string(id, "text".into());
+            receiver.try_recv().is_ok()
+        };
+        // Granted when the window opened, before the login says that it is only to watch.
+        set_agent_control(id, "grant".into());
+        while receiver.try_recv().is_ok() {}
+        assert!(!human_types(&mut receiver));
+        session.ui_handler.set_agent_terms(terms(true, false));
+        assert!(agent_control_grant(&id).is_empty());
+        assert_eq!(mcp.agent_watch_grant(), "grant");
+        assert!(!input_string(id, "grant", "text").is_empty());
+        assert!(!input_key(id, "grant", "VK_A", false, true, false, false, false, false).is_empty());
+        assert!(!set_clipboard(id, "grant", "text").is_empty());
+        assert!(!remote_action(id, "grant", "lock_screen").is_empty());
+        assert!(receiver.try_recv().is_err());
+        assert!(human_types(&mut receiver));
+
+        // The same after the user has let it watch a session of his own.
+        release_input(&connection, "other", true);
+        assert_eq!(mcp.agent_watch_grant(), "grant");
+        release_input(&connection, "grant", true);
+        assert!(mcp.agent_watch_grant().is_empty());
+        set_agent_control(id, "again".into());
+        assert_eq!(mcp.agent_watch_grant(), "again");
+        assert!(agent_control_grant(&id).is_empty());
+        assert!(human_types(&mut receiver));
+
+        // A new login may allow more, but the agent has to ask for it.
+        session.ui_handler.set_agent_terms(terms(true, true));
+        assert_eq!(mcp.agent_watch_grant(), "again");
+        set_agent_control(id, "control".into());
+        assert_eq!(agent_control_grant(&id), "control");
+        assert!(mcp.agent_watch_grant().is_empty());
+
+        session.ui_handler.set_agent_terms(terms(true, false));
+        session.ui_handler.set_connection_type(false, false, "TCP");
+        assert!(mcp.agent_watch_grant().is_empty());
         crate::flutter_ffi::session_close(id);
     }
 

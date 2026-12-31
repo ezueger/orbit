@@ -4,18 +4,22 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/device_tree_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'mcp_backend.dart';
+import 'mcp_consent.dart';
 import 'mcp_dispatcher.dart';
 import 'mcp_input.dart';
 import 'mcp_utils.dart';
 
 /// Requests from `rustdesk --mcp` processes, relayed by the native listener.
 const String _kMcpRequestEvent = 'mcp_request';
+
+const Duration _kTermsTimeout = Duration(seconds: 4);
 
 class McpServerManager {
   McpServerManager._();
@@ -29,15 +33,26 @@ class McpServerManager {
 
   bool get running => _listening;
 
+  /// Waits for a start that is in progress.
+  Future<bool> serves() async {
+    await sync();
+    return running;
+  }
+
   /// The entry an MCP client needs to start this RustDesk over stdio.
   Map<String, dynamic> clientConfig() => {
         'mcpServers': {
-          'rustdesk': {
+          _serverName: {
             'command': Platform.resolvedExecutable,
             'args': ['--mcp'],
           }
         }
       };
+
+  String get _serverName => bind
+      .mainGetAppNameSync()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
 
   Future<void> sync() async {
     await _run(_sync);
@@ -63,9 +78,11 @@ class McpServerManager {
       return;
     }
     if (_dispatcher != null) return;
-    final backend = RustDeskMcpBackend(approveConnect: _askUser);
+    final backend =
+        RustDeskMcpBackend(approveConnect: _askUser, askTerms: _askTerms);
     _backend = backend;
-    _dispatcher = McpDispatcher(backend);
+    _dispatcher =
+        McpDispatcher(backend, appName: bind.mainGetAppNameSync());
     platformFFI.registerEventHandler(
         _kMcpRequestEvent, _kMcpRequestEvent, _onRequest);
     final error = await bind.mainStartMcpServer();
@@ -104,7 +121,23 @@ class McpServerManager {
     }
   }
 
-  Future<bool?> _askUser(String peerId) async {
+  /// Without an answer the user is asked, and the grant of the session says the rest.
+  Future<McpTerms?> _askTerms(String peerId) async {
+    if (bind.mainGetCommonSync(key: 'has-pairing-keys') != 'true' ||
+        bind.mainGetLocalOption(key: 'access_token').isEmpty) {
+      return null;
+    }
+    try {
+      final answer = await askAboutDevices('device', {'id': peerId})
+          .timeout(_kTermsTimeout);
+      return McpTerms.fromJson(answer['agent']);
+    } catch (e) {
+      debugPrint('Failed to ask what an agent may do with $peerId: $e');
+      return null;
+    }
+  }
+
+  Future<bool?> _askUser(McpQuestion question) async {
     final context = globalKey.currentContext;
     if (context == null) return false;
     // A dialog in a hidden, minimized or covered window would never be seen.
@@ -116,14 +149,21 @@ class McpServerManager {
     await rustDeskWinManager.registerActiveWindow(kWindowMainId);
     await RdPlatformChannel.instance.raiseWindow();
     final shown = Stopwatch()..start();
+    final until = question.until;
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(translate('MCP connection request')),
-        content: Text(translate(
-            'An MCP client wants to connect to {$peerId} and take initial control. Your input is blocked until you take over. Allow?')),
+        content: Text([
+          translate(question.watchOnly
+              ? 'An MCP client wants to connect to {${question.peerId}} and watch the screen. You can go on working. Allow?'
+              : 'An MCP client wants to connect to {${question.peerId}} and take initial control. Your input is blocked until you take over. Allow?'),
+          if (until != null)
+            translate(
+                'You will not be asked again for this device until {${_clock(until)}}.'),
+        ].join('\n\n')),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -147,4 +187,7 @@ class McpServerManager {
     });
     return allowed;
   }
+
+  String _clock(DateTime time) =>
+      '${'${time.hour}'.padLeft(2, '0')}:${'${time.minute}'.padLeft(2, '0')}';
 }

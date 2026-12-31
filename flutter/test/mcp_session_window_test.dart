@@ -29,6 +29,7 @@ class _Binding extends Fake implements RustdeskImpl {
   bool lastTab = true;
   bool viewOnly = false;
   bool refusedToAgents = false;
+  bool watched = false;
 
   @override
   bool sessionGetToggleOptionSync(
@@ -41,10 +42,18 @@ class _Binding extends Fake implements RustdeskImpl {
           required String key,
           required String param,
           dynamic hint}) =>
-      '${key == 'is-refused-to-agents' && refusedToAgents}';
+      switch (key) {
+        'agent-terms' => refusedToAgents
+            ? '{"view":false,"control":false,"consent":0}'
+            : watched
+                ? '{"view":true,"control":false,"consent":0}'
+                : '',
+        'agent-watch-grant' => watched ? 'grant' : '',
+        _ => 'false',
+      };
   @override
   String sessionGetAgentControl({required UuidValue sessionId, dynamic hint}) =>
-      'grant';
+      watched ? '' : 'grant';
   @override
   String mainGetLocalOption({required String key, dynamic hint}) =>
       key == kOptionAllowAskForNoteAtEndOfConnection ? 'Y' : '';
@@ -135,6 +144,20 @@ void main() {
         (_) {});
     expect(session.ffiModel.agentControl, isFalse);
     expect(session.ffiModel.viewOnly, isFalse);
+  });
+
+  test('an agent that only watches leaves the input to the user', () async {
+    binding.watched = true;
+    session.ffiModel.pi.isSet.value = true;
+    session.ffiModel.waitForFirstImage.value = false;
+    session.ffiModel.setConnectionType('peer', true, true, 'TCP');
+    final s = await describe();
+    expect(s['mode'], 'view');
+    expect(s['watch_only'], isTrue);
+    expect(s['ready'], isTrue);
+    expect(session.ffiModel.agentControl, isFalse);
+    expect(session.ffiModel.viewOnly, isFalse);
+    expect(session.ffiModel.agentWatchGrant, 'grant');
   });
 
   test('a connection without a verified peer identity is never ready',

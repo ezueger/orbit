@@ -19,6 +19,9 @@ import 'mcp_utils.dart';
 /// Requests from `rustdesk --mcp` processes, relayed by the native listener.
 const String _kMcpRequestEvent = 'mcp_request';
 
+/// The last of these processes has ended.
+const String _kMcpClientsGoneEvent = 'mcp_clients_gone';
+
 const Duration _kTermsTimeout = Duration(seconds: 4);
 
 class McpServerManager {
@@ -32,6 +35,26 @@ class McpServerManager {
   bool _listening = false;
 
   bool get running => _listening;
+
+  Timer? _end;
+
+  /// Whether this program goes on when the last window is closed: an MCP client is connected, or
+  /// the user has said yes for a time that is not over. The yes would be lost with the program.
+  bool keepsRunning() {
+    _end?.cancel();
+    if (!_listening) return false;
+    if (bind.mainGetCommonSync(key: 'has-mcp-clients') == 'true') return true;
+    final left = _backend?.consentLeft;
+    if (left == null) return false;
+    _end = Timer(left, _endIfUnused);
+    return true;
+  }
+
+  Future<void> _endIfUnused() async {
+    if (rustDeskWinManager.getActiveWindows().isEmpty) {
+      await onActiveWindowChanged();
+    }
+  }
 
   /// Waits for a start that is in progress.
   Future<bool> serves() async {
@@ -85,6 +108,8 @@ class McpServerManager {
         McpDispatcher(backend, appName: bind.mainGetAppNameSync());
     platformFFI.registerEventHandler(
         _kMcpRequestEvent, _kMcpRequestEvent, _onRequest);
+    platformFFI.registerEventHandler(_kMcpClientsGoneEvent,
+        _kMcpClientsGoneEvent, (_) => _endIfUnused());
     final error = await bind.mainStartMcpServer();
     if (error.isNotEmpty) {
       await _stop();
@@ -113,7 +138,10 @@ class McpServerManager {
     _dispatcher = null;
     _backend = null;
     _listening = false;
+    _end?.cancel();
     platformFFI.unregisterEventHandler(_kMcpRequestEvent, _kMcpRequestEvent);
+    platformFFI.unregisterEventHandler(
+        _kMcpClientsGoneEvent, _kMcpClientsGoneEvent);
     try {
       await bind.mainStopMcpServer();
     } finally {

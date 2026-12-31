@@ -85,8 +85,11 @@ class _Binding extends Fake implements RustdeskImpl {
         _ => 'false',
       };
 
+  bool mcpClients = false;
+
   @override
-  String mainGetCommonSync({required String key, dynamic hint}) => 'false';
+  String mainGetCommonSync({required String key, dynamic hint}) =>
+      '${key == 'has-mcp-clients' && mcpClients}';
 
   final replies = <(int, String)>[];
 
@@ -247,7 +250,8 @@ void main() {
               'session_id': binding.tab,
               'ready': !binding.refusedToAgents,
               'state': binding.refusedToAgents ? 'not_allowed' : 'ready',
-              if (binding.refusedToAgents) 'message': mcpNotAllowedMessage,
+              if (binding.refusedToAgents)
+                'message': mcpSessionNotAllowedMessage,
               'input_allowed': inputAllowed,
             }
           ]);
@@ -287,9 +291,10 @@ void main() {
         await expectLater(
             backend.pressKey(binding.tab, 'a', const []),
             throwsA(isA<McpToolException>().having(
-                (e) => e.message, 'message', contains(mcpNotAllowedMessage))));
+                (e) => e.message, 'message', contains(mcpSessionNotAllowedMessage))));
         await expectLater(
-            backend.screenshot(binding.tab), toolError(mcpNotAllowedMessage));
+            backend.screenshot(binding.tab),
+            toolError(mcpSessionNotAllowedMessage));
         // RustDesk ended the grant, e.g. after an unverified reconnect.
         binding.grant = '';
         expect((await backend.connect('123'))['mode'], 'human');
@@ -352,6 +357,36 @@ void main() {
 
     await rustDeskWinManager.unregisterActiveWindow(sessionWindow);
     expect(calls, isNot(contains('close')));
+  });
+
+  testWidgets('without a window the program runs as long as an MCP client does',
+      (tester) async {
+    const main = MethodChannel('window_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(main, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    rustDeskWinManager.registerActiveWindowListener(onActiveWindowChanged);
+    final manager = McpServerManager.instance;
+    addTearDown(() async {
+      rustDeskWinManager.unregisterActiveWindowListener(onActiveWindowChanged);
+      binding.options[kOptionEnableMcpServer] = 'N';
+      await manager.sync();
+      messenger.setMockMethodCallHandler(main, null);
+    });
+    await rustDeskWinManager.registerActiveWindow(kWindowMainId);
+    binding.options[kOptionEnableMcpServer] = 'Y';
+    binding.mcpClients = true;
+    await tester.runAsync(manager.sync);
+
+    await rustDeskWinManager.unregisterActiveWindow(kWindowMainId);
+    expect(calls, isNot(contains('close')));
+    binding.mcpClients = false;
+    await platformFFI.tryHandle({'name': 'mcp_clients_gone'});
+    expect(calls, contains('close'));
   });
 
   testWidgets('control approval, cancellation and expiry differ',

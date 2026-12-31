@@ -136,14 +136,17 @@ void main() {
     expect(covers(_hours), isFalse);
     expect(covers(_hours, control: false), isTrue);
     consents.remember(McpQuestion('1', until: consents.until(_hours)));
+    expect(consents.left, const Duration(hours: 8));
     expect(covers(_hours), isTrue);
     expect(covers(_hours, peer: '2'), isFalse);
     // The owner wants to be asked each time now.
     expect(covers(_always), isFalse);
     now = now.add(const Duration(hours: 7, minutes: 59));
     expect(covers(_hours), isTrue);
+    expect(consents.left, const Duration(minutes: 1));
     now = now.add(const Duration(minutes: 1));
     expect(covers(_hours), isFalse);
+    expect(consents.left, isNull);
 
     consents.remember(McpQuestion('1', until: consents.until(_hours)));
     consents.forget('1');

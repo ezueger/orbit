@@ -46,6 +46,9 @@ class RustDeskMcpBackend implements McpBackend {
       {required this.approveConnect, this.askTerms, McpConsents? consents})
       : _consents = consents ?? McpConsents();
 
+  /// See [McpConsents.left].
+  Duration? get consentLeft => _consents.left;
+
   bool _stopped = false;
 
   void _checkRunning() {
@@ -240,7 +243,7 @@ class RustDeskMcpBackend implements McpBackend {
     _checkRunning();
     // The login of a session can end a grant between any two calls. Say why.
     if (mcpSessionTerms(UuidValue(sessionId))?.view == false) {
-      throw McpToolException(mcpNotAllowedMessage);
+      throw McpToolException(mcpSessionNotAllowedMessage);
     }
     input.checkActive();
     final controls = _controls(sessionId, input);

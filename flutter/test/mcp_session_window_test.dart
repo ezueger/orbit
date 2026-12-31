@@ -154,6 +154,7 @@ void main() {
     final s = await describe();
     expect(s['mode'], 'view');
     expect(s['watch_only'], isTrue);
+    expect(s['input_allowed'], isFalse);
     expect(s['ready'], isTrue);
     expect(session.ffiModel.agentControl, isFalse);
     expect(session.ffiModel.viewOnly, isFalse);
@@ -179,7 +180,7 @@ void main() {
     binding.refusedToAgents = true;
     final s = await describe();
     expect(s['state'], 'not_allowed');
-    expect(s['message'], mcpNotAllowedMessage);
+    expect(s['message'], mcpSessionNotAllowedMessage);
     expect(s['ready'], isFalse);
     expect(s.containsKey('displays'), isFalse);
   });

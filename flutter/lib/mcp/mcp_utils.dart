@@ -25,8 +25,11 @@ const String mcpUnverifiedMessage =
 const String mcpNotAllowedMessage =
     'An AI agent may not use this device. Only the account the device belongs '
     'to can allow that, on the web page of the device, and this client has to '
-    'be signed in with that account. The session stays open for the user. '
-    'Once it is allowed, the device has to be connected again.';
+    'be signed in with that account.';
+
+const String mcpSessionNotAllowedMessage =
+    '$mcpNotAllowedMessage The session stays open for the user. Once it is '
+    'allowed, the device has to be connected again.';
 
 const String mcpWatchOnlyMessage =
     'You may only watch this session: take screenshots, but use neither mouse '
@@ -51,7 +54,7 @@ String mcpWatchGrant(UuidValue sessionId) =>
 /// Why agents may not use a session in this state.
 String? mcpRefusal(String? state) => switch (state) {
       'unverified' => mcpUnverifiedMessage,
-      'not_allowed' => mcpNotAllowedMessage,
+      'not_allowed' => mcpSessionNotAllowedMessage,
       _ => null,
     };
 

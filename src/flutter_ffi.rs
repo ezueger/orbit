@@ -3119,6 +3119,10 @@ pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     if key == "has-pairing-keys" {
         return SyncReturn(crate::pairing::enabled().to_string());
     }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if key == "has-mcp-clients" {
+        return SyncReturn(crate::mcp_stdio::has_clients().to_string());
+    }
     // Metadata verification performs blocking network requests. Keep this key on
     // the asynchronous FFI path to avoid blocking the calling Flutter isolate.
     if key.starts_with("verified-download-url-") {

@@ -117,6 +117,11 @@ pub fn stop() {
     }
 }
 
+/// Whether a `rustdesk --mcp` process is connected.
+pub fn has_clients() -> bool {
+    !CLIENTS.lock().unwrap().is_empty()
+}
+
 /// Sends the dispatcher's answer to the `rustdesk --mcp` process that asked.
 pub fn reply(client: i32, body: String) {
     if let Some(tx) = CLIENTS.lock().unwrap().get(&client) {
@@ -183,6 +188,11 @@ async fn relay(stream: Connection) {
         _ = write => {}
     }
     CLIENTS.lock().unwrap().remove(&client);
+    if !has_clients() {
+        // A hidden window may have run for them only.
+        let event = json!({"name": "mcp_clients_gone"}).to_string();
+        crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, event);
+    }
 }
 
 fn forward(client: i32, bytes: &[u8]) {

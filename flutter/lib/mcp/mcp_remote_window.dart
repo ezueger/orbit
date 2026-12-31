@@ -132,7 +132,8 @@ Map<String, dynamic> _describe(String peerId, FFI ffi) {
       'message': pending!.message,
     if (ready) ...{
       // The condition the native remote_action check uses.
-      'input_allowed': ffi.ffiModel.keyboard &&
+      'input_allowed': terms?.watchOnly != true &&
+          ffi.ffiModel.keyboard &&
           !bind.sessionGetToggleOptionSync(
               sessionId: ffi.sessionId, arg: kOptionToggleViewOnly),
       'screenshot_supported': screenshots,
@@ -171,7 +172,9 @@ Future<bool?> _askAgentControl(String peerId, FFI ffi, String requestId) async {
                 title: Row(children: [
                   const Icon(Icons.smart_toy_outlined, size: 28),
                   Flexible(
-                      child: Text(translate('Agent control request'))
+                      child: Text(translate(watchOnly
+                              ? 'MCP connection request'
+                              : 'Agent control request'))
                           .paddingOnly(left: 10)),
                 ]),
                 content: Text(translate(watchOnly
@@ -243,7 +246,8 @@ class AgentControlBanner extends StatelessWidget {
             : ffi.ffiModel.agentWatchGrant;
         if (grantId.isEmpty) return const SizedBox.shrink();
         return Positioned(
-          top: 10,
+          // Below the toolbar, which stays open until the mouse enters the picture.
+          top: 76,
           left: 0,
           right: 0,
           child: Center(

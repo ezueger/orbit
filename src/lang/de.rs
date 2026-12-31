@@ -919,7 +919,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("mcp-server-tip", "MCP-Clients wie Claude können über RustDesk entfernte Computer steuern. Der Client startet RustDesk mit --mcp, ein Netzwerkport wird nicht geöffnet. Jede Verbindung und jede Steuerung müssen Sie bestätigen."),
         ("An MCP client wants to connect to {} and take initial control. Your input is blocked until you take over. Allow?", "Ein MCP-Client möchte sich mit {} verbinden und sofort steuern. Ihre Eingaben sind gesperrt, bis Sie übernehmen. Zulassen?"),
         ("An MCP client wants to connect to {} and watch the screen. You can go on working. Allow?", "Ein MCP-Client möchte sich mit {} verbinden und den Bildschirm sehen. Sie können weiterarbeiten. Zulassen?"),
-        ("You will not be asked again for this device until {}.", "Bis {} Uhr werden Sie für dieses Gerät nicht mehr gefragt."),
+        ("You will not be asked again for this device until {}.", "Danach werden Sie für dieses Gerät bis {} Uhr nicht mehr gefragt."),
         ("An AI agent asks to watch the screen of {}. You can go on working.", "Ein KI-Agent möchte den Bildschirm von {} sehen. Sie können weiterarbeiten."),
         ("AI agent is watching", "KI-Agent sieht zu"),
     ].iter().cloned().collect();

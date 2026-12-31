@@ -87,4 +87,12 @@ class McpConsents {
   }
 
   void forget(String peerId) => _given.remove(peerId);
+
+  /// How long the last yes still counts, null if none does.
+  Duration? get left {
+    final now = _now();
+    final left = _given.values.map((e) => e.until.difference(now));
+    final longest = left.fold(Duration.zero, (a, b) => a > b ? a : b);
+    return longest > Duration.zero ? longest : null;
+  }
 }

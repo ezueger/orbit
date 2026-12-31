@@ -89,7 +89,8 @@ With `agent_view` alone the agent watches: it gets screenshots, and mouse and ke
 `agent_consent` says how often the user is asked before an agent opens the device:
 
 - A yes that counts longer than one connection is for this device and for what was asked, watching or control. It is kept
-  in memory only, ends with the client, and never counts for more than 24 hours.
+  in memory only and never counts for more than 24 hours. Without a window the client goes on hidden while such a yes
+  counts or an MCP client is connected.
 - The user is always asked if they opened the session themselves, or have taken it back from the agent. Taking it back also
   ends a yes that still counted.
 - To ask the right question before there is a session, the client reads the same three members, unsigned, from `agent` in
